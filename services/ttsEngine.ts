@@ -721,8 +721,8 @@ class TTSEngine {
   public async playAudition(voice: string, language: UserLanguage = 'roman-ur'): Promise<void> {
     const isUrdu = language === 'ur';
     const sample = isUrdu
-      ? `میں عُرفی ہوں، الیاس۔ یہ ${voice} کی آواز کا قدرتی نمونہ ہے۔`
-      : `Hello! Main URFI hoon, Ilyas. Yeh ${voice} ki qudrati female awaaz ka namoona hai.`;
+      ? `میں عُرفی ہوں، سحر الیاس۔ یہ ${voice} کی آواز کا قدرتی نمونہ ہے۔`
+      : `Hello! Main URFI hoon, Sehar Ilyas. Yeh ${voice} ki qudrati female awaaz ka namoona hai.`;
 
     await this.speak(sample, {
       voice,

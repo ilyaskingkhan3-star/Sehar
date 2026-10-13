@@ -10,7 +10,7 @@ const STORAGE_KEYS = {
 };
 
 export const DEFAULT_PROFILE: UserProfile = {
-  name: 'Ilyas',
+  name: 'Sehar Ilyas',
   language: 'ur',
   voice: 'Kore',
   theme: 'urfi-futuristic',

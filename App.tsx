@@ -5,7 +5,7 @@ import { ConnectionStatus, Message, ChatScriptMode, PromptRefinerMode, UserLangu
 import { createBlob, decode, decodeAudioData, encode } from './services/audioUtils';
 import NeuralCore from './components/NeuralCore';
 import Logo from './components/Logo';
-import { ThemeId, THEMES, getStoredTheme, saveStoredTheme, applyThemeToDocument, getEffectiveThemeConfig } from './services/theme';
+import { ThemeId, THEMES, getStoredTheme, saveStoredTheme, applyThemeToDocument, getEffectiveThemeConfig, subscribeToTimeOfDay } from './services/theme';
 import { ThemeQuickSwitcher, ThemeSettingsSection } from './components/ThemeSwitcher';
 import ChatScriptSettingsSection from './components/ChatScriptSettingsSection';
 import SmartPromptRefinerSection from './components/SmartPromptRefinerSection';
@@ -41,6 +41,10 @@ import { SearchScreen } from './components/SearchScreen';
 import { VoiceScreen } from './components/VoiceScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { AiImageGenModal } from './components/AiImageGenModal';
+import { GmailModal } from './components/GmailModal';
+import { TaskCenterScreen } from './components/TaskCenterScreen';
+import { DesktopSidebar } from './components/DesktopSidebar';
+import { MemoryModal } from './components/MemoryModal';
 import { generateAiImage } from './services/geminiService';
 
 // --- Icons ---
@@ -420,6 +424,15 @@ const App: React.FC = () => {
     applyThemeToDocument(currentTheme, urfiMood);
   }, [currentTheme, urfiMood]);
 
+  useEffect(() => {
+    const unsub = subscribeToTimeOfDay(() => {
+      if (currentTheme === 'time-of-day') {
+        applyThemeToDocument('time-of-day', urfiMood);
+      }
+    });
+    return unsub;
+  }, [currentTheme, urfiMood]);
+
   const getApiKey = useCallback(() => {
     return (
       process.env.API_KEY ||
@@ -468,6 +481,7 @@ const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isGoogleDriveOpen, setIsGoogleDriveOpen] = useState(false);
   const [isDriveConnected, setIsDriveConnected] = useState(false);
+  const [isGmailOpen, setIsGmailOpen] = useState(false);
 
   useEffect(() => {
     const unsub = initDriveAuth(
@@ -484,6 +498,12 @@ const App: React.FC = () => {
   const handleAskUrfiAboutFile = useCallback((fileName: string, contentSnippet: string) => {
     const prompt = `Maine Google Drive mein se file "${fileName}" select ki hai. Kripya is file ke baray mein Roman Urdu mein batayein:\n\n${contentSnippet}`;
     setTextInput(prompt);
+  }, []);
+
+  const handleAskUrfiAboutEmail = useCallback((subject: string, contentSnippet: string) => {
+    const prompt = `Maine Gmail mein se email "${subject}" select ki hai. Kripya is email ka khulasa aur response draft Roman Urdu mein batayein:\n\n${contentSnippet}`;
+    setTextInput(prompt);
+    setActiveView('chat');
   }, []);
   const [promptRefinerMode, setPromptRefinerMode] = useState<PromptRefinerMode>(() => {
     try {
@@ -1459,8 +1479,10 @@ const App: React.FC = () => {
     return 'idle';
   }, [isCurrentlySpeaking, isGenerating, status, currentOutput, audioLevel]);
 
+  const [isGlobalMemoryModalOpen, setIsGlobalMemoryModalOpen] = useState(false);
+
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#040711] text-slate-100 overflow-hidden font-futuristic transition-colors duration-500">
+    <div className="fixed inset-0 flex bg-[#040711] text-slate-100 overflow-hidden font-sans transition-colors duration-500">
       {/* Deep Space Background with Subtle Aurora Energy Depth */}
       <div 
         className="absolute inset-0 pointer-events-none transition-all duration-700" 
@@ -1481,128 +1503,234 @@ const App: React.FC = () => {
           backgroundSize: '48px 48px' 
         }} 
       />
-      
-      {/* Active Screen View Container */}
-      <div className="relative z-10 flex-1 overflow-y-auto w-full flex flex-col no-scrollbar">
-        {activeView === "home" && (
-          <HomeScreen
-            profile={userProfile}
-            status={status}
-            isListening={neuralMode === "listening"}
-            audioLevel={audioLevel}
-            onToggleVoice={status === ConnectionStatus.CONNECTED ? disconnect : connect}
-            onNavigate={(v) => setActiveView(v)}
-            onOpenImageGen={() => setIsImageGenOpen(true)}
-            onOpenCamera={startCamera}
-            onToggleTheme={() => {
-              const next = currentTheme === "light" ? "ilyas-cyber" : "light";
-              setCurrentTheme(next);
-              saveStoredTheme(next);
-            }}
-            isDarkTheme={currentTheme !== "light"}
-            recentTranscript={currentOutput || transcriptions[transcriptions.length - 1]?.text}
-          />
-        )}
 
-        {activeView === "chat" && (
-          <ChatScreen
-            profile={userProfile}
-            messages={transcriptions}
-            onMessagesChange={setTranscriptions}
-            onClearChat={() => {
-              setTranscriptions([]);
-              try { localStorage.removeItem("urfi_cached_messages"); } catch (_) {}
-            }}
-            chatScriptMode={chatScriptMode}
-            onScriptModeChange={handleChatScriptModeChange}
-            promptRefinerMode={promptRefinerMode}
-            onRefinerModeChange={handlePromptRefinerChange}
-            status={status}
-            audioLevel={audioLevel}
-            onToggleVoice={status === ConnectionStatus.CONNECTED ? disconnect : connect}
-            onOpenImageGen={() => setIsImageGenOpen(true)}
-            onOpenCamera={startCamera}
-            onToggleAutoSpeak={() => {
-              setAutoSpeak((prev) => {
-                const nextVal = !prev;
-                try { localStorage.setItem("urfi_auto_speak", String(nextVal)); } catch (_) {}
-                return nextVal;
-              });
-            }}
-          />
-        )}
-
-        {activeView === "search" && (
-          <SearchScreen
-            profile={userProfile}
-            onNavigateToChatWithQuery={(q) => {
-              setTextInput(q);
-              setActiveView("chat");
-            }}
-          />
-        )}
-
-        {activeView === "voice" && (
-          <VoiceScreen
-            profile={userProfile}
-            status={status}
-            isListening={neuralMode === "listening"}
-            audioLevel={audioLevel}
-            onToggleVoice={status === ConnectionStatus.CONNECTED ? disconnect : connect}
-            recentTranscript={transcriptions[transcriptions.length - 1]?.role === "user" ? transcriptions[transcriptions.length - 1]?.text : undefined}
-            recentAiResponse={currentOutput || (transcriptions[transcriptions.length - 1]?.role !== "user" ? transcriptions[transcriptions.length - 1]?.text : undefined)}
-            onLanguageChange={(l) => setLanguage(l === "ur" ? "ur" : "en")}
-            onVoiceChange={(v) => {
-              setSelectedVoice(v);
-              try { localStorage.setItem("urfi_selected_voice", v); } catch (_) {}
-            }}
-          />
-        )}
-
-        {activeView === "settings" && (
-          <SettingsScreen
-            profile={userProfile}
-            onScriptModeChange={handleChatScriptModeChange}
-            onSaveProfile={(p) => {
-              setUserName(p.name);
-              try { localStorage.setItem("urfi_userName", p.name); } catch (_) {}
-              setCurrentTheme(p.theme as ThemeId);
-              saveStoredTheme(p.theme as ThemeId);
-              setChatScriptMode(p.chatScriptMode || "roman");
-              setPromptRefinerMode(p.promptRefinerMode || "concise");
-              if (p.voice) {
-                setSelectedVoice(p.voice);
-                try { localStorage.setItem("urfi_selected_voice", p.voice); } catch (_) {}
-              }
-              if (p.autoSpeak !== undefined) {
-                setAutoSpeak(p.autoSpeak);
-                try { localStorage.setItem("urfi_auto_speak", String(p.autoSpeak)); } catch (_) {}
-              }
-              if (p.speechRate !== undefined) {
-                setSpeechRate(p.speechRate);
-                try { localStorage.setItem("urfi_speech_rate", String(p.speechRate)); } catch (_) {}
-              }
-            }}
-            onClearChatHistory={() => {
-              setTranscriptions([]);
-              try { localStorage.removeItem("urfi_cached_messages"); } catch (_) {}
-            }}
-            isDarkTheme={currentTheme !== "light"}
-            onToggleDarkTheme={() => {
-              const next = currentTheme === "light" ? "ilyas-cyber" : "light";
-              setCurrentTheme(next);
-              saveStoredTheme(next);
-            }}
-          />
-        )}
-      </div>
-
-      {/* Global Futuristic Cyber Bottom Navigation */}
-      <BottomNav
+      {/* Desktop Responsive Futuristic Sidebar */}
+      <DesktopSidebar
         activeView={activeView}
         onNavigate={(v) => setActiveView(v)}
+        profile={userProfile}
         isVoiceActive={status === ConnectionStatus.CONNECTED}
+        onOpenMemoryModal={() => setIsGlobalMemoryModalOpen(true)}
+        currentTheme={currentTheme}
       />
+      
+      {/* Main Viewport Container */}
+      <div className="flex-1 flex flex-col h-full min-w-0 relative overflow-hidden">
+        <div className="relative z-10 flex-1 overflow-y-auto w-full flex flex-col no-scrollbar">
+          {activeView === "home" && (
+            <HomeScreen
+              profile={userProfile}
+              status={status}
+              isListening={neuralMode === "listening"}
+              audioLevel={audioLevel}
+              onToggleVoice={status === ConnectionStatus.CONNECTED ? disconnect : connect}
+              onNavigate={(v) => setActiveView(v)}
+              onOpenImageGen={() => setIsImageGenOpen(true)}
+              onOpenCamera={startCamera}
+              onOpenGmail={() => setIsGmailOpen(true)}
+              onOpenDrive={() => setIsGoogleDriveOpen(true)}
+              onOpenMemoryModal={() => setIsGlobalMemoryModalOpen(true)}
+              onToggleTheme={() => {
+                const next = currentTheme === "light" ? "ilyas-cyber" : "light";
+                setCurrentTheme(next);
+                saveStoredTheme(next);
+              }}
+              isDarkTheme={currentTheme !== "light"}
+              recentTranscript={currentOutput || transcriptions[transcriptions.length - 1]?.text}
+              onUpdateProfile={(updated) => {
+                if (updated.voice) {
+                  setSelectedVoice(updated.voice);
+                  try { localStorage.setItem("urfi_selected_voice", updated.voice); } catch (_) {}
+                }
+                if (updated.speechRate !== undefined) {
+                  setSpeechRate(updated.speechRate);
+                  try { localStorage.setItem("urfi_speech_rate", String(updated.speechRate)); } catch (_) {}
+                }
+                if (updated.voicePitch !== undefined) {
+                  handleVoicePitchChange(updated.voicePitch);
+                }
+                if (updated.autoSpeak !== undefined) {
+                  setAutoSpeak(updated.autoSpeak);
+                  try { localStorage.setItem("urfi_auto_speak", String(updated.autoSpeak)); } catch (_) {}
+                }
+                if (updated.chatScriptMode) {
+                  handleChatScriptModeChange(updated.chatScriptMode);
+                }
+                if (updated.promptRefinerMode) {
+                  handlePromptRefinerChange(updated.promptRefinerMode);
+                }
+                if (updated.language) {
+                  setLanguage(updated.language === 'ur' ? 'ur' : 'en');
+                }
+              }}
+            />
+          )}
+
+          {activeView === "chat" && (
+            <ChatScreen
+              profile={userProfile}
+              messages={transcriptions}
+              onMessagesChange={setTranscriptions}
+              onClearChat={() => {
+                setTranscriptions([]);
+                try { localStorage.removeItem("urfi_cached_messages"); } catch (_) {}
+              }}
+              chatScriptMode={chatScriptMode}
+              onScriptModeChange={handleChatScriptModeChange}
+              promptRefinerMode={promptRefinerMode}
+              onRefinerModeChange={handlePromptRefinerChange}
+              status={status}
+              audioLevel={audioLevel}
+              onToggleVoice={status === ConnectionStatus.CONNECTED ? disconnect : connect}
+              onOpenImageGen={() => setIsImageGenOpen(true)}
+              onOpenCamera={startCamera}
+              onOpenTasks={() => setActiveView("tasks")}
+              onToggleAutoSpeak={() => {
+                setAutoSpeak((prev) => {
+                  const nextVal = !prev;
+                  try { localStorage.setItem("urfi_auto_speak", String(nextVal)); } catch (_) {}
+                  return nextVal;
+                });
+              }}
+              onUpdateProfile={(updated) => {
+                if (updated.voice) {
+                  setSelectedVoice(updated.voice);
+                  try { localStorage.setItem("urfi_selected_voice", updated.voice); } catch (_) {}
+                }
+                if (updated.speechRate !== undefined) {
+                  setSpeechRate(updated.speechRate);
+                  try { localStorage.setItem("urfi_speech_rate", String(updated.speechRate)); } catch (_) {}
+                }
+                if (updated.voicePitch !== undefined) {
+                  handleVoicePitchChange(updated.voicePitch);
+                }
+                if (updated.autoSpeak !== undefined) {
+                  setAutoSpeak(updated.autoSpeak);
+                  try { localStorage.setItem("urfi_auto_speak", String(updated.autoSpeak)); } catch (_) {}
+                }
+                if (updated.chatScriptMode) {
+                  handleChatScriptModeChange(updated.chatScriptMode);
+                }
+                if (updated.promptRefinerMode) {
+                  handlePromptRefinerChange(updated.promptRefinerMode);
+                }
+                if (updated.language) {
+                  setLanguage(updated.language === 'ur' ? 'ur' : 'en');
+                }
+              }}
+            />
+          )}
+
+          {activeView === "tasks" && (
+            <TaskCenterScreen
+              profile={userProfile}
+              onNavigateToChatWithPrompt={(prompt) => {
+                setTextInput(prompt);
+                setActiveView('chat');
+              }}
+            />
+          )}
+
+          {activeView === "search" && (
+            <SearchScreen
+              profile={userProfile}
+              onNavigateToChatWithQuery={(q) => {
+                setTextInput(q);
+                setActiveView("chat");
+              }}
+            />
+          )}
+
+          {activeView === "voice" && (
+            <VoiceScreen
+              profile={userProfile}
+              status={status}
+              isListening={neuralMode === "listening"}
+              audioLevel={audioLevel}
+              onToggleVoice={status === ConnectionStatus.CONNECTED ? disconnect : connect}
+              recentTranscript={transcriptions[transcriptions.length - 1]?.role === "user" ? transcriptions[transcriptions.length - 1]?.text : undefined}
+              recentAiResponse={currentOutput || (transcriptions[transcriptions.length - 1]?.role !== "user" ? transcriptions[transcriptions.length - 1]?.text : undefined)}
+              onLanguageChange={(l) => setLanguage(l === "ur" ? "ur" : "en")}
+              onVoiceChange={(v) => {
+                setSelectedVoice(v);
+                try { localStorage.setItem("urfi_selected_voice", v); } catch (_) {}
+              }}
+              onUpdateProfile={(updated) => {
+                if (updated.voice) {
+                  setSelectedVoice(updated.voice);
+                  try { localStorage.setItem("urfi_selected_voice", updated.voice); } catch (_) {}
+                }
+                if (updated.speechRate !== undefined) {
+                  setSpeechRate(updated.speechRate);
+                  try { localStorage.setItem("urfi_speech_rate", String(updated.speechRate)); } catch (_) {}
+                }
+                if (updated.voicePitch !== undefined) {
+                  handleVoicePitchChange(updated.voicePitch);
+                }
+                if (updated.autoSpeak !== undefined) {
+                  setAutoSpeak(updated.autoSpeak);
+                  try { localStorage.setItem("urfi_auto_speak", String(updated.autoSpeak)); } catch (_) {}
+                }
+                if (updated.chatScriptMode) {
+                  handleChatScriptModeChange(updated.chatScriptMode);
+                }
+                if (updated.promptRefinerMode) {
+                  handlePromptRefinerChange(updated.promptRefinerMode);
+                }
+                if (updated.language) {
+                  setLanguage(updated.language === 'ur' ? 'ur' : 'en');
+                }
+              }}
+            />
+          )}
+
+          {activeView === "settings" && (
+            <SettingsScreen
+              profile={userProfile}
+              onScriptModeChange={handleChatScriptModeChange}
+              onOpenGmailModal={() => setIsGmailOpen(true)}
+              onOpenDriveModal={() => setIsGoogleDriveOpen(true)}
+              onSaveProfile={(p) => {
+                setUserName(p.name);
+                try { localStorage.setItem("urfi_userName", p.name); } catch (_) {}
+                setCurrentTheme(p.theme as ThemeId);
+                saveStoredTheme(p.theme as ThemeId);
+                setChatScriptMode(p.chatScriptMode || "roman");
+                setPromptRefinerMode(p.promptRefinerMode || "concise");
+                if (p.voice) {
+                  setSelectedVoice(p.voice);
+                  try { localStorage.setItem("urfi_selected_voice", p.voice); } catch (_) {}
+                }
+                if (p.autoSpeak !== undefined) {
+                  setAutoSpeak(p.autoSpeak);
+                  try { localStorage.setItem("urfi_auto_speak", String(p.autoSpeak)); } catch (_) {}
+                }
+                if (p.speechRate !== undefined) {
+                  setSpeechRate(p.speechRate);
+                  try { localStorage.setItem("urfi_speech_rate", String(p.speechRate)); } catch (_) {}
+                }
+              }}
+              onClearChatHistory={() => {
+                setTranscriptions([]);
+                try { localStorage.removeItem("urfi_cached_messages"); } catch (_) {}
+              }}
+              isDarkTheme={currentTheme !== "light"}
+              onToggleDarkTheme={() => {
+                const next = currentTheme === "light" ? "ilyas-cyber" : "light";
+                setCurrentTheme(next);
+                saveStoredTheme(next);
+              }}
+            />
+          )}
+        </div>
+
+        {/* Global Futuristic Cyber Bottom Navigation for Mobile */}
+        <BottomNav
+          activeView={activeView}
+          onNavigate={(v) => setActiveView(v)}
+          isVoiceActive={status === ConnectionStatus.CONNECTED}
+        />
+      </div>
 
       {/* Global AI Image Generation Modal */}
       <AiImageGenModal
@@ -1714,6 +1842,14 @@ const App: React.FC = () => {
         notes={notes}
         tasks={tasks}
         onAskUrfiAboutFile={handleAskUrfiAboutFile}
+      />
+
+      {/* Gmail Workspace Modal */}
+      <GmailModal
+        isOpen={isGmailOpen}
+        onClose={() => setIsGmailOpen(false)}
+        userProfile={userProfile}
+        onAskUrfiAboutEmail={handleAskUrfiAboutEmail}
       />
       <aside className={`fixed inset-y-0 right-0 w-full sm:w-96 glass-panel z-40 transform transition-transform duration-500 border-l border-[var(--theme-border)] shadow-2xl ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}>
         <div className="flex flex-col h-full">

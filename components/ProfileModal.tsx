@@ -15,7 +15,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onClose,
   onSaveProfile,
 }) => {
-  const [name, setName] = useState(profile.name || 'Ilyas');
+  const [name, setName] = useState(profile.name && profile.name !== 'Ilyas' ? profile.name : 'Sehar Ilyas');
   const [language, setLanguage] = useState<UserLanguage>(profile.language || 'ur');
   const [chatScriptMode, setChatScriptMode] = useState<ChatScriptMode>(() => {
     if (profile.chatScriptMode) return profile.chatScriptMode;
@@ -52,7 +52,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     const updated: UserProfile = {
       ...profile,
-      name: name.trim() || 'Ilyas',
+      name: name.trim() || 'Sehar Ilyas',
       language,
       chatScriptMode,
       promptRefinerMode,

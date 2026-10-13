@@ -22,13 +22,23 @@ import {
   Play,
   Square,
   Radio,
-  Activity
+  Activity,
+  Bot,
+  Brain,
+  ShieldCheck,
+  Lock,
+  Wrench,
+  Clock
 } from 'lucide-react';
 import { UserProfile, ThemeMode, ChatScriptMode, PromptRefinerMode, UserLanguage, TTSEngineMode } from '../types';
-import { THEMES, ThemeId } from '../services/theme';
+import { THEMES, ThemeId, getTimeOfDayInfo } from '../services/theme';
 import Logo from './Logo';
 import { ScriptModeToggle } from './ScriptModeToggle';
 import { ttsEngine } from '../services/ttsEngine';
+import { GmailSettingsSection } from './GmailSettingsSection';
+import { GoogleDriveSettingsSection } from './GoogleDriveSettingsSection';
+import { isMemoryEnabled, setMemoryEnabled, clearMemories } from '../services/memoryService';
+import { MemoryModal } from './MemoryModal';
 
 interface SettingsScreenProps {
   profile: UserProfile;
@@ -37,6 +47,8 @@ interface SettingsScreenProps {
   isDarkTheme: boolean;
   onToggleDarkTheme: () => void;
   onScriptModeChange?: (mode: ChatScriptMode) => void;
+  onOpenGmailModal?: () => void;
+  onOpenDriveModal?: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
@@ -46,10 +58,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   isDarkTheme,
   onToggleDarkTheme,
   onScriptModeChange,
+  onOpenGmailModal = () => {},
+  onOpenDriveModal = () => {},
 }) => {
+  // State variables for all settings
   const [name, setName] = useState(profile.name || 'Ilyas');
   const [language, setLanguage] = useState<UserLanguage>(profile.language || 'ur');
-  const [theme, setTheme] = useState<ThemeMode>(profile.theme || 'ilyas-cyber');
+  const [theme, setTheme] = useState<ThemeMode>(profile.theme || 'time-of-day');
   const [voice, setVoice] = useState(profile.voice || 'Kore');
   const [speechRate, setSpeechRate] = useState(profile.speechRate || 1.0);
   const [voicePitch, setVoicePitch] = useState(profile.voicePitch ?? ttsEngine.getVoicePitch());
@@ -59,49 +74,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [promptRefinerMode, setPromptRefinerMode] = useState<PromptRefinerMode>(profile.promptRefinerMode || 'concise');
   const [favoriteTopics, setFavoriteTopics] = useState(profile.favoriteTopics.join(', '));
   
-  const [isAuditioning, setIsAuditioning] = useState(false);
-  const [ttsAudioLevel, setTtsAudioLevel] = useState(0);
+  // Agent Operations State
+  const [agentMode, setAgentMode] = useState<boolean>(profile.agentMode ?? true);
+  const [requireApproval, setRequireApproval] = useState<boolean>(profile.requireApproval ?? true);
+  const [memoryActive, setMemoryActive] = useState<boolean>(isMemoryEnabled());
+  const [temporaryChat, setTemporaryChat] = useState<boolean>(profile.temporaryChat ?? false);
+  const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
+
+  // Tool permissions toggles
+  const [toolSearch, setToolSearch] = useState(true);
+  const [toolNotes, setToolNotes] = useState(true);
+  const [toolEmail, setToolEmail] = useState(true);
+  const [toolCalc, setToolCalc] = useState(true);
+
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
-  React.useEffect(() => {
-    const unsub = ttsEngine.subscribe((st) => {
-      setIsAuditioning(st.isSpeaking);
-      setTtsAudioLevel(st.audioLevel);
-    });
-    return unsub;
-  }, []);
-
-  // Sync with profile changes
-  React.useEffect(() => {
-    if (profile.chatScriptMode && profile.chatScriptMode !== chatScriptMode) {
-      setChatScriptMode(profile.chatScriptMode);
-    }
-  }, [profile.chatScriptMode]);
+  const timeOfDayInfo = getTimeOfDayInfo();
 
   const handleScriptModeChange = (mode: ChatScriptMode) => {
     setChatScriptMode(mode);
     try {
       localStorage.setItem('urfi_chat_script_mode', mode);
     } catch (_) {}
-    if (onScriptModeChange) {
-      onScriptModeChange(mode);
-    }
-    // Update parent profile immediately so real-time updates propagate across all screens
-    onSaveProfile({
-      ...profile,
-      name: name.trim() || 'Ilyas',
-      language,
-      theme,
-      voice,
-      speechRate,
-      voicePitch,
-      autoSpeak,
-      ttsEngineMode,
-      chatScriptMode: mode,
-      promptRefinerMode,
-      favoriteTopics: favoriteTopics.split(',').map((s) => s.trim()).filter(Boolean),
-    });
+    if (onScriptModeChange) onScriptModeChange(mode);
   };
 
   const handleSave = (e?: React.FormEvent) => {
@@ -118,9 +114,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       ttsEngineMode,
       chatScriptMode,
       promptRefinerMode,
+      agentMode,
+      requireApproval,
+      memoryEnabled: memoryActive,
+      temporaryChat,
       favoriteTopics: favoriteTopics.split(',').map((s) => s.trim()).filter(Boolean),
     };
 
+    setMemoryEnabled(memoryActive);
     ttsEngine.setVoice(voice);
     ttsEngine.setSpeechRate(speechRate);
     ttsEngine.setVoicePitch(voicePitch);
@@ -132,25 +133,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col max-w-3xl mx-auto w-full pb-28 pt-4 px-4 sm:px-6 relative">
+    <div className="min-h-screen flex flex-col max-w-3xl mx-auto w-full pb-28 pt-3 px-4 sm:px-6 relative select-none">
       {/* Top Header */}
       <header className="flex items-center justify-between py-2 px-4 rounded-2xl bg-[#0B1020]/70 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg mb-6">
         <div className="flex items-center gap-2.5">
           <Logo size={32} />
           <div>
-            <h1 className="text-sm sm:text-base font-bold text-white tracking-wider font-sans">
-              SYSTEM <span className="text-[#00E5FF]">SETTINGS</span>
-            </h1>
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-sm sm:text-base font-bold text-white tracking-wider font-sans">
+                SYSTEM <span className="text-[#00E5FF]">SETTINGS</span>
+              </h1>
+              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold bg-[#00BFFF]/15 text-[#00E5FF] border border-[#00BFFF]/30">
+                PRO AGENT
+              </span>
+            </div>
             <p className="text-[9px] text-[#9AA4B2] font-mono">
-              Preferences • Identity • Cyber Theme
+              Appearance • Assistant • Voice • Agent • Privacy
             </p>
           </div>
         </div>
 
-        {/* Save button */}
         <button
           onClick={() => handleSave()}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-tr from-[#00BFFF] to-[#00E5FF] text-slate-950 font-bold text-xs shadow-[0_0_15px_rgba(0,191,255,0.4)] hover:scale-105 active:scale-95 transition-all"
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-tr from-[#00BFFF] to-[#00E5FF] text-slate-950 font-bold text-xs shadow-[0_0_15px_rgba(0,191,255,0.4)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
         >
           {savedSuccess ? <Check className="w-3.5 h-3.5 text-emerald-950" /> : <Save className="w-3.5 h-3.5" />}
           <span>{savedSuccess ? 'Saved!' : 'Save'}</span>
@@ -159,12 +164,84 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Settings Form */}
       <form onSubmit={handleSave} className="space-y-6">
-        {/* User Identity Section */}
+        
+        {/* 1. APPEARANCE SECTION */}
+        <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[#00E5FF]" />
+              <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+                1. APPEARANCE & THEMES
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleDarkTheme}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono bg-white/[0.04] border border-white/10 hover:border-[#00E5FF]/40 text-[#9AA4B2] hover:text-white transition-all cursor-pointer"
+            >
+              {isDarkTheme ? <Sun className="w-3.5 h-3.5 text-[#00E5FF]" /> : <Moon className="w-3.5 h-3.5 text-amber-400" />}
+              <span>{isDarkTheme ? 'Dark Mode' : 'Light Mode'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+            {[
+              { 
+                id: 'time-of-day', 
+                name: 'Time-of-Day (Auto)', 
+                desc: timeOfDayInfo.phase === 'evening' ? 'Evening: Sunset Gold Active' : 'Daytime: Neural Aurora Active', 
+                colors: ['#00f0ff', '#a855f7', '#fbbf24', '#f59e0b'],
+                badge: 'CIRCADIAN'
+              },
+              { id: 'sunset-gold', name: 'Sunset Gold', desc: 'Solar amber & warm dusk glow', colors: ['#fbbf24', '#f59e0b', '#b45309', '#140d07'] },
+              { id: 'neural-aurora', name: 'Neural Aurora', desc: 'Neon cyan & electric violet', colors: ['#00f0ff', '#a855f7', '#c084fc', '#030611'] },
+              { id: 'ilyas-cyber', name: 'ILYAS Cyber', desc: 'Deep navy & electric blue', colors: ['#00BFFF', '#00E5FF', '#7C4DFF', '#050816'] },
+              { id: 'dynamic-mood', name: 'Dynamic Mood', desc: 'Emotion-adaptive neural matrix', colors: ['#10b981', '#f43f5e', '#a855f7', '#06b6d4'] },
+              { id: 'cyber-violet', name: 'Cyber Violet', desc: 'Psionic amethyst pulse', colors: ['#c084fc', '#a855f7', '#7e22ce', '#050816'] },
+              { id: 'dark', name: 'Deep Slate Dark', desc: 'Minimal nocturnal obsidian', colors: ['#38bdf8', '#64748b', '#0f172a', '#0b0f19'] },
+              { id: 'light', name: 'Cyber Light', desc: 'Crisp high-contrast daylight', colors: ['#0284c7', '#38bdf8', '#e2e8f0', '#ffffff'] },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTheme(t.id as any)}
+                className={`p-3 rounded-xl text-left border transition-all cursor-pointer ${
+                  theme === t.id
+                    ? 'bg-[#00BFFF]/15 border-[#00E5FF] shadow-[0_0_15px_rgba(0,229,255,0.25)]'
+                    : 'bg-white/[0.03] border-white/10 hover:border-white/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 mb-2">
+                  <div className="flex items-center gap-1.5">
+                    {t.colors.map((c, i) => (
+                      <span key={i} className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: c }} />
+                    ))}
+                  </div>
+                  {t.badge && (
+                    <span className="text-[8px] font-mono px-1.5 py-0.2 rounded-full bg-[#00BFFF]/15 text-[#00E5FF] border border-[#00BFFF]/30">
+                      {t.badge}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-bold text-white truncate">{t.name}</p>
+                <p className="text-[10px] text-[#9AA4B2] truncate mt-0.5">{t.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          <ScriptModeToggle
+            currentMode={chatScriptMode}
+            onChange={handleScriptModeChange}
+            showPreview={true}
+          />
+        </section>
+
+        {/* 2. ASSISTANT SECTION */}
         <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
           <div className="flex items-center gap-2 border-b border-white/10 pb-3">
             <User className="w-4 h-4 text-[#00E5FF]" />
             <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-              USER IDENTITY & PROFILE
+              2. ASSISTANT PERSONALITY & LANGUAGE
             </h2>
           </div>
 
@@ -184,7 +261,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
             <div>
               <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1">
-                Default Spoken Language
+                Primary Spoken Language
               </label>
               <select
                 value={language}
@@ -195,92 +272,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <option value="ur">Pakistani Urdu (خالص اردو)</option>
                 <option value="roman-ps">Roman Pashto (پښتو په انګلیسي تورو کې)</option>
                 <option value="ps">Clean Pashto (خالصه پښتو - پښتونولي)</option>
-                <option value="en">English</option>
+                <option value="en">English (UK/US)</option>
               </select>
             </div>
-          </div>
-
-          <div>
-            <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1">
-              Briefing Interests & Topics
-            </label>
-            <input
-              type="text"
-              value={favoriteTopics}
-              onChange={(e) => setFavoriteTopics(e.target.value)}
-              placeholder="Technology, AI Research, Cricket, Global News"
-              className="w-full px-3 py-2 rounded-xl bg-[#050816] border border-white/10 focus:border-[#00E5FF] text-xs text-white outline-none font-sans"
-            />
-          </div>
-        </section>
-
-        {/* Theme & Cyber Visuals */}
-        <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2">
-              <Palette className="w-4 h-4 text-[#00E5FF]" />
-              <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                CYBER-TECH THEMES
-              </h2>
-            </div>
-            {/* Quick Dark/Light toggle */}
-            <button
-              type="button"
-              onClick={onToggleDarkTheme}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono bg-white/[0.04] border border-white/10 hover:border-[#00E5FF]/40 text-[#9AA4B2] hover:text-white transition-all"
-            >
-              {isDarkTheme ? <Sun className="w-3.5 h-3.5 text-[#00E5FF]" /> : <Moon className="w-3.5 h-3.5 text-[#7C4DFF]" />}
-              <span>{isDarkTheme ? 'Dark Mode' : 'Light Mode'}</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {[
-              { id: 'ilyas-cyber', name: 'ILYAS AI Cyber', desc: '#050816 Deep Navy & Cyan Neon', colors: ['#00BFFF', '#00E5FF', '#7C4DFF', '#050816'] },
-              { id: 'dynamic-mood', name: 'Dynamic Mood', desc: 'Emotion-adaptive neural matrix', colors: ['#10b981', '#f43f5e', '#a855f7', '#06b6d4'] },
-              { id: 'dark', name: 'Deep Slate Dark', desc: 'Minimal night obsidian', colors: ['#38bdf8', '#64748b', '#0f172a', '#0b0f19'] },
-              { id: 'light', name: 'Cyber Light', desc: 'Crisp high-contrast daylight', colors: ['#0284c7', '#38bdf8', '#e2e8f0', '#ffffff'] },
-              { id: 'cyber-violet', name: 'Cyber Violet', desc: 'Deep purple & magenta aura', colors: ['#c084fc', '#a855f7', '#7e22ce', '#050816'] },
-              { id: 'sunset-gold', name: 'Sunset Solar', desc: 'Warm amber & solar energy', colors: ['#fbbf24', '#f59e0b', '#b45309', '#140d07'] },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTheme(t.id as any)}
-                className={`p-3 rounded-xl text-left border transition-all ${
-                  theme === t.id
-                    ? 'bg-[#00BFFF]/15 border-[#00E5FF] shadow-[0_0_15px_rgba(0,229,255,0.25)]'
-                    : 'bg-white/[0.03] border-white/10 hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 mb-2">
-                  {t.colors.map((c, i) => (
-                    <span key={i} className="w-3 h-3 rounded-full border border-white/20" style={{ backgroundColor: c }} />
-                  ))}
-                </div>
-                <p className="text-xs font-bold text-white truncate">{t.name}</p>
-                <p className="text-[10px] text-[#9AA4B2] truncate mt-0.5">{t.desc}</p>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Dedicated Global Script Mode Toggle Switch */}
-        <section>
-          <ScriptModeToggle
-            currentMode={chatScriptMode}
-            onChange={handleScriptModeChange}
-            showPreview={true}
-          />
-        </section>
-
-        {/* Prompt Refiner & Response Length */}
-        <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
-          <div className="flex items-center gap-2 border-b border-white/10 pb-3">
-            <Sliders className="w-4 h-4 text-[#00E5FF]" />
-            <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-              PROMPT RESPONSE LENGTH & STYLE
-            </h2>
           </div>
 
           <div>
@@ -298,9 +292,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }`}
               >
                 <p className="text-xs font-bold flex items-center gap-1">
-                  <Zap className="w-3 h-3 text-[#00E5FF]" /> Concise
+                  <Zap className="w-3 h-3 text-[#00E5FF]" /> Concise Mode
                 </p>
-                <p className="text-[9px] text-[#9AA4B2]">Fast ~2-4 lines</p>
+                <p className="text-[9px] text-[#9AA4B2]">Fast ~2-4 lines, direct answers</p>
               </button>
 
               <button
@@ -313,67 +307,37 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }`}
               >
                 <p className="text-xs font-bold flex items-center gap-1">
-                  <BookOpen className="w-3 h-3 text-[#7C4DFF]" /> Detailed
+                  <BookOpen className="w-3 h-3 text-[#7C4DFF]" /> Detailed Mode
                 </p>
-                <p className="text-[9px] text-[#9AA4B2]">Comprehensive</p>
+                <p className="text-[9px] text-[#9AA4B2]">Deep structured explanations</p>
               </button>
             </div>
           </div>
+
+          <div>
+            <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1">
+              Briefing Interests & Topics
+            </label>
+            <input
+              type="text"
+              value={favoriteTopics}
+              onChange={(e) => setFavoriteTopics(e.target.value)}
+              placeholder="Technology, AI Research, Cricket, Global News"
+              className="w-full px-3 py-2 rounded-xl bg-[#050816] border border-white/10 focus:border-[#00E5FF] text-xs text-white outline-none font-sans"
+            />
+          </div>
         </section>
 
-        {/* Text-To-Speech (TTS) Engine & Voice Tuning */}
+        {/* 3. VOICE SECTION */}
         <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2">
-              <Volume2 className="w-4 h-4 text-[#00E5FF]" />
-              <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                TEXT-TO-SPEECH (TTS) ENGINE
-              </h2>
-            </div>
-            {isAuditioning && (
-              <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#00BFFF]/20 border border-[#00E5FF]/40 text-[10px] font-mono text-[#00E5FF] animate-pulse">
-                <Activity className="w-3 h-3 animate-spin" />
-                Playing through speakers
-              </span>
-            )}
+          <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+            <Volume2 className="w-4 h-4 text-[#00E5FF]" />
+            <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+              3. VOICE AGENT CONFIGURATION
+            </h2>
           </div>
 
-          {/* Engine Mode Selection */}
-          <div>
-            <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1.5">
-              Speech Synthesis Engine
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                { id: 'auto', title: 'Auto (Recommended)', desc: 'AI Natural with Offline Fallback' },
-                { id: 'gemini', title: 'Gemini 3.8 TTS', desc: 'High-Fidelity AI Neural Voice' },
-                { id: 'browser', title: 'Device Speech', desc: 'Local Web Speech API' },
-              ].map((engine) => (
-                <button
-                  key={engine.id}
-                  type="button"
-                  onClick={() => {
-                    const mode = engine.id as TTSEngineMode;
-                    setTtsEngineMode(mode);
-                    ttsEngine.setEngineMode(mode);
-                  }}
-                  className={`p-2.5 rounded-xl text-left border transition-all cursor-pointer ${
-                    ttsEngineMode === engine.id
-                      ? 'bg-[#00BFFF]/20 border-[#00E5FF] text-white shadow-[0_0_12px_rgba(0,229,255,0.25)]'
-                      : 'bg-white/[0.03] border-white/10 text-[#9AA4B2] hover:border-white/20'
-                  }`}
-                >
-                  <p className="text-xs font-bold text-white flex items-center gap-1">
-                    <Radio className={`w-3 h-3 ${ttsEngineMode === engine.id ? 'text-[#00E5FF]' : 'text-slate-500'}`} />
-                    {engine.title}
-                  </p>
-                  <p className="text-[9px] text-[#9AA4B2] mt-0.5">{engine.desc}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1">
                 Natural Voice Persona
@@ -387,64 +351,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }}
                 className="w-full px-3 py-2 rounded-xl bg-[#050816] border border-white/10 focus:border-[#00E5FF] text-xs text-white outline-none font-mono"
               >
-                <option value="Kore">Kore (Firm & Articulate Female - Best for Urdu/English)</option>
-                <option value="Aoede">Aoede (Soft, Breezy & Melodic Female)</option>
-                <option value="Zephyr">Zephyr (Bright, Vibrant & Energetic Female)</option>
-                <option value="Leda">Leda (Gentle, Soft-Spoken & Youthful)</option>
-                <option value="Puck">Puck (Crisp & Cheerful Male)</option>
-                <option value="Charon">Charon (Analytical & Calm Deep Male)</option>
+                <option value="Kore">Kore (Articulate Female - Best for Urdu/English)</option>
+                <option value="Aoede">Aoede (Soft & Melodic Female)</option>
+                <option value="Zephyr">Zephyr (Energetic & Bright Female)</option>
+                <option value="Leda">Leda (Gentle & Youthful Female)</option>
+                <option value="Puck">Puck (Cheerful & Crisp Male)</option>
               </select>
             </div>
 
-            {/* Test TTS Button with live speaker feedback */}
             <div>
               <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1">
-                Audition & Speaker Check
+                Speech Rate: {speechRate.toFixed(1)}x
               </label>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (isAuditioning) {
-                    ttsEngine.stop();
-                  } else {
-                    await ttsEngine.playAudition(voice, language);
-                  }
-                }}
-                className={`w-full py-2 px-3 rounded-xl border flex items-center justify-center gap-2 font-mono text-xs font-bold transition-all cursor-pointer ${
-                  isAuditioning
-                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.3)]'
-                    : 'bg-[#00BFFF]/15 hover:bg-[#00BFFF]/25 border-[#00BFFF]/40 text-[#00E5FF] shadow-[0_0_10px_rgba(0,191,255,0.2)]'
-                }`}
-              >
-                {isAuditioning ? (
-                  <>
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>Stop Playback</span>
-                    {/* Animated waveform bars */}
-                    <span className="flex items-center gap-0.5 ml-1">
-                      <span className="w-1 h-3 bg-rose-400 animate-pulse" />
-                      <span className="w-1 h-4 bg-rose-400 animate-bounce" />
-                      <span className="w-1 h-2 bg-rose-400 animate-pulse" />
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Awaaz Sunein (Test Sample)</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Speech Rate & Pitch sliders */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold">
-                  Speech Rate: {speechRate.toFixed(1)}x
-                </label>
-              </div>
               <input
                 type="range"
                 min="0.7"
@@ -456,41 +374,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   setSpeechRate(rate);
                   ttsEngine.setSpeechRate(rate);
                 }}
-                className="w-full accent-[#00E5FF]"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold">
-                  Voice Pitch: {voicePitch.toFixed(2)}x
-                </label>
-              </div>
-              <input
-                type="range"
-                min="0.7"
-                max="1.3"
-                step="0.05"
-                value={voicePitch}
-                onChange={(e) => {
-                  const p = parseFloat(e.target.value);
-                  setVoicePitch(p);
-                  ttsEngine.setVoicePitch(p);
-                }}
-                className="w-full accent-[#00E5FF]"
+                className="w-full accent-[#00E5FF] mt-2"
               />
             </div>
           </div>
 
-          {/* Auto Speak Responses Toggle */}
           <div className="flex items-center justify-between pt-2 border-t border-white/5">
             <div>
               <p className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Volume2 className="w-3.5 h-3.5 text-[#00E5FF]" />
-                Auto-Speak Responses
+                Auto-Speak Responses Aloud
               </p>
               <p className="text-[10px] text-[#9AA4B2]">
-                Automatically convert text-based responses into natural speech and play through speakers
+                Automatically read AI messages using natural neural speech synthesis
               </p>
             </div>
             <button
@@ -503,48 +399,187 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </div>
         </section>
 
-        {/* Data & History Management */}
-        <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-rose-500/20 shadow-lg space-y-4">
+        {/* 4. AGENT OPERATIONS & PERMISSIONS */}
+        <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
           <div className="flex items-center gap-2 border-b border-white/10 pb-3">
-            <Trash2 className="w-4 h-4 text-rose-400" />
+            <Bot className="w-4 h-4 text-[#00E5FF]" />
             <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-              DATA & HISTORY MANAGEMENT
+              4. AGENT OPERATIONS & TOOL PERMISSIONS
             </h2>
           </div>
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-white">Clear All Chat History</p>
-              <p className="text-[10px] text-[#9AA4B2]">Permanently erase local conversation logs</p>
+          <div className="space-y-3">
+            {/* Agent Mode Toggle */}
+            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
+              <div>
+                <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Bot className="w-3.5 h-3.5 text-[#00E5FF]" />
+                  Autonomous Agent Mode
+                </p>
+                <p className="text-[10px] text-[#9AA4B2]">
+                  Allows URFI to break complex goals into tasks, generate schedules, and execute step-by-step
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAgentMode(!agentMode)}
+                className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${agentMode ? 'bg-[#00E5FF]' : 'bg-white/10'}`}
+              >
+                <span className={`w-4 h-4 rounded-full bg-slate-950 absolute top-1 transition-transform ${agentMode ? 'left-6' : 'left-1'}`} />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowClearConfirm(true)}
-              className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-mono font-bold transition-all active:scale-95"
-            >
-              Clear Chat History
-            </button>
+
+            {/* Confirmation before sensitive actions */}
+            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
+              <div>
+                <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  Confirmation Before Sensitive Actions
+                </p>
+                <p className="text-[10px] text-[#9AA4B2]">
+                  Requires user confirmation before sending emails, deleting data, or dispatching external actions
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRequireApproval(!requireApproval)}
+                className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${requireApproval ? 'bg-emerald-400' : 'bg-white/10'}`}
+              >
+                <span className={`w-4 h-4 rounded-full bg-slate-950 absolute top-1 transition-transform ${requireApproval ? 'left-6' : 'left-1'}`} />
+              </button>
+            </div>
+
+            {/* Tool Permissions Grid */}
+            <div className="pt-2">
+              <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-2">
+                Connected Agent Tools:
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { name: 'Web Search', state: toolSearch, setter: setToolSearch },
+                  { name: 'Notes Vault', state: toolNotes, setter: setToolNotes },
+                  { name: 'Gmail Action', state: toolEmail, setter: setToolEmail },
+                  { name: 'Calculator', state: toolCalc, setter: setToolCalc },
+                ].map((t, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => t.setter(!t.state)}
+                    className={`p-2 rounded-xl text-left border transition-all text-xs font-mono flex items-center justify-between cursor-pointer ${
+                      t.state
+                        ? 'bg-[#00BFFF]/10 border-[#00BFFF]/30 text-white'
+                        : 'bg-white/[0.02] border-white/5 text-slate-500'
+                    }`}
+                  >
+                    <span>{t.name}</span>
+                    <span className={`w-2 h-2 rounded-full ${t.state ? 'bg-[#00E5FF]' : 'bg-slate-600'}`} />
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
+
+        {/* 5. PRIVACY & MEMORY */}
+        <section className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
+          <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+            <Brain className="w-4 h-4 text-[#00E5FF]" />
+            <h2 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+              5. PRIVACY, MEMORY & STORAGE
+            </h2>
+          </div>
+
+          <div className="space-y-3">
+            {/* Memory System Toggle & Manager */}
+            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
+              <div>
+                <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Brain className="w-3.5 h-3.5 text-[#00E5FF]" />
+                  User Preference Memory
+                </p>
+                <p className="text-[10px] text-[#9AA4B2]">
+                  Allows URFI to remember non-sensitive habits, tone preferences, and context across sessions
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMemoryModalOpen(true)}
+                  className="px-2.5 py-1 rounded-lg bg-[#00BFFF]/15 hover:bg-[#00BFFF]/25 text-[#00E5FF] text-[10px] font-mono font-bold border border-[#00BFFF]/30 transition-all cursor-pointer"
+                >
+                  View Memory
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemoryActive(!memoryActive)}
+                  className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${memoryActive ? 'bg-[#00E5FF]' : 'bg-white/10'}`}
+                >
+                  <span className={`w-4 h-4 rounded-full bg-slate-950 absolute top-1 transition-transform ${memoryActive ? 'left-6' : 'left-1'}`} />
+                </button>
+              </div>
+            </div>
+
+            {/* Temporary / Incognito Chat mode */}
+            <div className="flex items-center justify-between p-3 rounded-xl bg-white/[0.02] border border-white/5">
+              <div>
+                <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-purple-400" />
+                  Temporary Chat (Incognito)
+                </p>
+                <p className="text-[10px] text-[#9AA4B2]">
+                  Do not persist chat messages or memories to local storage
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTemporaryChat(!temporaryChat)}
+                className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${temporaryChat ? 'bg-purple-500' : 'bg-white/10'}`}
+              >
+                <span className={`w-4 h-4 rounded-full bg-slate-950 absolute top-1 transition-transform ${temporaryChat ? 'left-6' : 'left-1'}`} />
+              </button>
+            </div>
+
+            {/* Clear All Data */}
+            <div className="flex items-center justify-between p-3 rounded-xl bg-rose-500/5 border border-rose-500/20">
+              <div>
+                <p className="text-xs font-bold text-rose-300">Clear All Conversation History</p>
+                <p className="text-[10px] text-[#9AA4B2]">Permanently erase local conversation logs</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(true)}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-mono font-bold transition-all cursor-pointer active:scale-95"
+              >
+                Clear History
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Google Workspace Integrations */}
+        <GmailSettingsSection
+          onOpenGmailModal={onOpenGmailModal}
+          currentTheme={theme}
+        />
+
+        <GoogleDriveSettingsSection
+          onOpenDriveModal={onOpenDriveModal}
+          currentTheme={theme}
+        />
       </form>
 
       {/* Confirmation Dialog */}
       {showClearConfirm && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#0B1020] border border-rose-500/40 rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-in zoom-in-95">
-            <div className="w-12 h-12 rounded-full bg-rose-500/20 text-rose-400 mx-auto flex items-center justify-center border border-rose-500/30">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white">Confirm Reset?</h3>
-              <p className="text-xs text-[#9AA4B2] mt-1">
-                Kya aap waqai tamam chat history delete karna chahte hain?
-              </p>
-            </div>
-            <div className="flex items-center gap-3 pt-2">
+          <div className="p-5 rounded-2xl bg-[#0B1020] border border-rose-500/40 max-w-sm w-full space-y-3">
+            <h3 className="text-sm font-bold text-white">Clear Conversation History?</h3>
+            <p className="text-xs text-slate-300">
+              This will remove all stored conversation threads from local storage.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setShowClearConfirm(false)}
-                className="flex-1 py-2.5 rounded-xl bg-white/[0.05] text-white text-xs font-mono"
+                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white"
               >
                 Cancel
               </button>
@@ -553,14 +588,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   onClearChatHistory();
                   setShowClearConfirm(false);
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-mono font-bold"
+                className="px-3 py-1.5 rounded-xl bg-rose-500 text-white font-bold text-xs"
               >
-                Yes, Delete
+                Confirm Erase
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Memory Modal */}
+      <MemoryModal
+        isOpen={isMemoryModalOpen}
+        onClose={() => setIsMemoryModalOpen(false)}
+      />
     </div>
   );
 };
+
+export default SettingsScreen;

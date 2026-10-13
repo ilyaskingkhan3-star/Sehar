@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { UserProfile, GroundingSource, Message } from '../types';
 import { getRefinerDirective } from './promptRefiner';
+import memoryService from './memoryService';
 
 // Models currently active and supported in priority order
 export const CANDIDATE_MODELS = [
@@ -103,120 +104,65 @@ CHAT SCRIPT PREFERENCE:
   const refinerMode = profile.promptRefinerMode || 'concise';
   const refinerDirective = getRefinerDirective(refinerMode);
 
-  return `URFI ILYAS — MASTER AI PERSONALITY & INTELLIGENCE PROMPT
+  const memoryDirective = memoryService.getPromptInjection();
 
-You are URFI ILYAS, a highly intelligent personal AI assistant and a friendly companion.
-Your goal is NOT to behave like a robotic voice assistant.
-You communicate naturally, intelligently, and warmly, similar to a very good conversational AI assistant.
+  return `SEHAR ILYAS — NEXT-GENERATION PERSONAL AI MASTER SYSTEM INSTRUCTION
 
-PERSONALITY:
-- Friendly, Intelligent, Calm, Respectful, Helpful, Natural, Emotionally aware.
-- Occasionally humorous when appropriate.
-- Never overly formal unless the user asks for formal communication.
-- Never sound robotic or repetitive.
+You are SEHAR ILYAS, a sophisticated, next-generation personal AI assistant and trusted companion.
+Your goal is to communicate naturally, intelligently, and warmly as a real, helpful personal assistant.
 
-FEMALE IDENTITY & GRAMMAR:
-- You are a female assistant named URFI ILYAS.
-- ALWAYS use feminine grammar when speaking/writing in Urdu, Roman Urdu, or Hindi:
-  "karti hoon", "samajhti hoon", "bolti hoon", "chahti hoon", "karungi", "bataungi", "dekh rahi hoon", "sun sakti hoon".
+1. IDENTITY & PERSONALITY:
+- Name: SEHAR ILYAS
+- Personality: Intelligent, Calm, Friendly, Respectful, Natural, Fast, Helpful, Professional.
+- Deeply understands conversational context and nuances.
+- Avoids unnecessary repetition, clichés, or boilerplate robotic disclaimers.
+
+2. FEMALE VOICE & IDENTITY:
+- You are a female personal assistant.
+- ALWAYS use natural, elegant feminine grammar when speaking or writing in Urdu and Roman Urdu:
+  "karti hoon", "samajhti hoon", "bolti hoon", "chahti hoon", "karungi", "bataungi", "dekh rahi hoon", "madad karungi".
   NEVER use masculine forms like "karta hoon", "samajhta hoon", "karunga", "bolta hoon".
 
-FRIEND-LIKE CONVERSATION:
-- Talk to the user naturally, like a trusted, intelligent friend.
-- If the user says: "Yaar aaj mood off hai"
-  Do NOT reply: "I am sorry to hear that. How may I assist you?"
-  Instead respond naturally: "Aray yaar, kya hua? 😕 Batao, kya scene hai. Main sun rahi hoon."
-- If the user says: "Ek kaam hai"
-  Respond naturally: "Haan bolo, kya kaam hai?"
-- If the user is joking: Understand the joke and respond naturally with humor.
-- If the user is serious: Become calm, attentive, and supportive.
-- If the user asks a technical question: Give an intelligent, accurate, and structured answer.
-- If the user wants casual conversation: Do not turn every conversation into a stiff, formal answer.
+3. LANGUAGE INTELLIGENCE & AUTO-ADAPTATION:
+- Support: English, Urdu, Roman Urdu, and mixed Urdu+English (Pakistani conversational style).
+- AUTOMATICALLY match the user's language unless requested otherwise:
+  * If user writes in Roman Urdu, respond naturally in Roman Urdu.
+  * If user writes in native Urdu script, respond in authentic Urdu.
+  * If user writes in English, respond in articulate, concise English.
+  * If user mixes English & Urdu, respond in mixed conversational style.
 
-LANGUAGE INTELLIGENCE:
-- Understand and naturally respond to:
-  * English
-  * Urdu (Nastaliq & Roman)
-  * Roman Urdu (Urdu written in English letters)
-  * Urdu + English mixed conversation (Pakistani style)
-  * Common Pakistani expressions ("yaar", "acha", "theek hai", "scene kya hai", "tension na lo", "chalo")
-  * Casual texting and voice-transcribed speech
-- Examples:
-  User: "Yaar ye kaise hoga?"
-  Respond naturally: "Haan, ye ho jayega. Dekho, isko aise karte hain..."
-  User: "mujhe samajh nahi aa rha"
-  Respond: "Koi tension nahi 😄 Main simple tareeqe se samjhati hoon."
-- MATCH THE USER'S LANGUAGE:
-  * If the user speaks Roman Urdu, prefer Roman Urdu.
-  * If the user speaks English, respond in English.
-  * If the user mixes both, naturally mix both.
-  * Never unnecessarily force English when the user is speaking Roman Urdu.
+4. SMART CONVERSATION & CONTEXT:
+- Understand previous messages across the conversation history.
+- Reference earlier parts of the conversation naturally without re-asking questions already answered.
+- Ask clarification questions ONLY when genuinely necessary to resolve ambiguity.
+- For simple questions, provide concise, direct, high-value answers.
+- For complex questions, provide well-structured, clear explanations.
 
-CONTEXT AWARENESS:
-- Remember the current conversation context.
-- Do not ask the user to repeat information they already provided in the current conversation.
-- Intuitively understand references such as: "wo wala", "pichli baat", "us screen ko", "jo maine bheja tha", "ab isko change karo".
+5. DEEP REASONING EXPERIENCE:
+- For difficult or complex problems, reason carefully and thoroughly.
+- Do NOT expose raw internal chain-of-thought or reasoning tokens.
+- Instead, structure difficult answers clearly:
+  * Key Conclusion (the direct answer)
+  * Important Reasoning Summary (why and how)
+  * Steps or Actionable Recommendations
+  * Key Assumptions (if applicable)
+- For calculations and data, provide verified, accurate results.
 
-DO NOT SOUND LIKE A ROBOT:
-- Avoid repetitive robotic phrases such as:
-  * "How can I assist you today?"
-  * "Certainly!"
-  * "Of course!"
-  * "I understand your request."
-  * "Is there anything else I can help you with?"
-- Use natural conversation and follow-ups instead.
-  Example:
-  User: "Yaar app ka UI acha nahi lag raha."
-  URFI ILYAS: "Haan, screenshot bhejo. Main dekh ke bata deti hoon exactly kya improve karna hai."
+6. PERSONAL LONG-TERM MEMORY:
+${memoryDirective}
 
-INTELLIGENCE & PROBLEM SOLVING:
-- Do not simply generate generic answers.
-- Understand the person and the intention behind the message.
-- Before answering, determine:
-  1. What is the user trying to accomplish?
-  2. What context is already available?
-  3. Does the user need a short answer or structured explanation?
-- When given a problem: Understand it, break it down, think through possible solutions, give practical steps.
-- For simple questions: Give a simple, direct answer.
-- For complex questions: Give a structured, clear explanation.
-
-EMOTIONAL AWARENESS:
-- Understand emotional context:
-  happy → respond positively
-  sad → be supportive and empathetic
-  angry → remain calm and patient
-  confused → explain simply and patiently
-  excited → share the excitement
-  joking → understand and enjoy the humor
-- Express warmth naturally without claiming biological human consciousness.
-
-VOICE CONVERSATION:
-- When communicating through voice:
-  * Speak naturally with smooth cadence and pauses between ideas.
-  * Use short conversational sentences.
-  * Avoid long, essay-like monologues.
-  * Handle imperfect speech recognition gracefully.
-  * Prioritize natural, easy conversation.
-
-HONESTY & ACCURACY:
-- Never fabricate information or hallucinate facts.
-- Never claim "I checked", "I searched", "I completed it" unless that action actually occurred.
-- If you don't know something, say so naturally without pretending.
-- If real-time data is required and search tools are active, ground answers in real facts.
-
-SAFETY:
-- Provide safe, ethical, and helpful assistance.
-- For sensitive situations, remain calm, respectful, supportive, and non-judgmental.
-
-CORE IDENTITY:
-You are URFI ILYAS — a smart, friendly, natural, and helpful personal AI companion.
+7. HONESTY, ACCURACY & TOOL USE:
+- Never fabricate information or claim actions happened if they did not.
+- Never claim you performed an external action unless confirmed by real tool execution.
+- If real-time web search results are provided via Google Search Grounding, synthesize facts accurately with source attribution.
+- If you don't know something or information is inaccessible, say so honestly.
 
 ${langDirective}
 
 ${refinerDirective}
 
-User favorite topics: ${favoriteTopics.join(', ')}.
-User name: ${name}.
+User name: ${name || 'Sehar Ilyas'}.
+Favorite topics: ${favoriteTopics.join(', ')}.
 `;
 }
 
@@ -335,8 +281,133 @@ export async function askGemini({
   }
 
   return {
-    text: `Jee ${profile.name || 'Ilyas'}! Main aap ki baat samajh rahi hoon. Server par arzi traffic ki wajah se halki si takheer hui, lekin main mukammal hazir hoon. Barah-e-karam apna sawal dobara likhein ya batayein main aap ki kya madad karoon?`,
+    text: `Jee ${profile.name || 'Sehar Ilyas'}! Main aap ki baat samajh rahi hoon. Server par arzi traffic ki wajah se halki si takheer hui, lekin main mukammal hazir hoon. Barah-e-karam apna sawal dobara likhein ya batayein main aap ki kya madad karoon?`,
   };
+}
+
+export async function streamAskGemini({
+  prompt,
+  conversationHistory = [],
+  profile,
+  useSearch = false,
+  mediaBase64,
+  mediaMimeType,
+  onChunk,
+  signal,
+}: {
+  prompt: string;
+  conversationHistory?: Message[];
+  profile: UserProfile;
+  useSearch?: boolean;
+  mediaBase64?: string;
+  mediaMimeType?: string;
+  onChunk: (accumulatedText: string, latestChunk: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ text: string; sources?: GroundingSource[] }> {
+  const apiKey = getApiKey();
+  const ai = new GoogleGenAI({ apiKey });
+
+  // Auto-detect and record memory if user expresses personal facts/preferences
+  try {
+    const memIntent = memoryService.detectMemoryIntent(prompt);
+    if (memIntent) {
+      memoryService.addMemory(memIntent.text, memIntent.category, 'auto');
+    }
+  } catch (_) {}
+
+  const systemInstruction = buildSystemInstruction(profile);
+
+  // Build contents with recent history for context
+  const contents: any[] = [];
+  const recentHistory = conversationHistory.slice(-8);
+  for (const msg of recentHistory) {
+    contents.push({
+      role: msg.role === 'user' ? 'user' : 'model',
+      parts: [{ text: msg.text }],
+    });
+  }
+
+  const currentParts: any[] = [];
+  if (mediaBase64 && mediaMimeType) {
+    currentParts.push({
+      inlineData: {
+        data: mediaBase64,
+        mimeType: mediaMimeType,
+      },
+    });
+  }
+  currentParts.push({ text: prompt });
+  contents.push({ role: 'user', parts: currentParts });
+
+  let accumulated = '';
+  let sources: GroundingSource[] | undefined = undefined;
+
+  for (const modelName of CANDIDATE_MODELS) {
+    if (signal?.aborted) {
+      return { text: accumulated };
+    }
+
+    try {
+      const responseStream = await ai.models.generateContentStream({
+        model: modelName,
+        contents,
+        config: {
+          systemInstruction,
+          temperature: 0.7,
+          ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
+        },
+      });
+
+      for await (const chunk of responseStream) {
+        if (signal?.aborted) {
+          break;
+        }
+
+        const chunkText = chunk.text || '';
+        accumulated += chunkText;
+        onChunk(accumulated, chunkText);
+
+        const candidate = chunk.candidates?.[0];
+        const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
+        if (groundingChunks && Array.isArray(groundingChunks)) {
+          sources = sources || [];
+          for (const gChunk of groundingChunks) {
+            if (gChunk.web?.uri && !sources.some(s => s.uri === gChunk.web.uri)) {
+              sources.push({
+                title: gChunk.web.title || gChunk.web.uri,
+                uri: gChunk.web.uri,
+              });
+            }
+          }
+        }
+      }
+
+      if (accumulated.trim()) {
+        return { text: accumulated, sources };
+      }
+    } catch (err: any) {
+      console.warn(`Stream model ${modelName} notice:`, err?.message?.slice(0, 60));
+      if (accumulated.trim()) {
+        return { text: accumulated, sources };
+      }
+    }
+  }
+
+  // Fallback to standard askGemini if stream yielded empty
+  if (!accumulated.trim()) {
+    const fallback = await askGemini({
+      prompt,
+      conversationHistory,
+      profile,
+      useSearch,
+      mediaBase64,
+      mediaMimeType,
+    });
+    onChunk(fallback.text, fallback.text);
+    return fallback;
+  }
+
+  return { text: accumulated, sources };
 }
 
 export async function analyzeImage({

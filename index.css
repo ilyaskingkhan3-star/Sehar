@@ -7,7 +7,7 @@
 }
 
 @layer base {
-  :root, [data-theme='ilyas-cyber'], [data-theme='neural-aurora'], [data-theme='urfi-futuristic'], [data-theme='neon-cyan'] {
+  :root, [data-theme='ilyas-cyber'], [data-theme='urfi-futuristic'], [data-theme='neon-cyan'] {
     --theme-primary: #00BFFF;
     --theme-secondary: #00E5FF;
     --theme-accent: #7C4DFF;
@@ -27,6 +27,28 @@
     --theme-badge-bg: rgba(0, 191, 255, 0.12);
     --theme-text-light: #FFFFFF;
     --theme-text-mid: #00E5FF;
+  }
+
+  [data-theme='neural-aurora'] {
+    --theme-primary: #00f0ff;
+    --theme-secondary: #a855f7;
+    --theme-accent: #c084fc;
+    --theme-dark: #050811;
+    --theme-glow: rgba(0, 240, 255, 0.4);
+    --theme-glow-strong: rgba(0, 240, 255, 0.85);
+    --theme-glow-soft: rgba(168, 85, 247, 0.25);
+    --theme-border: rgba(0, 240, 255, 0.25);
+    --theme-border-subtle: rgba(168, 85, 247, 0.15);
+    --theme-bg-subtle: rgba(0, 240, 255, 0.06);
+    --theme-bg-glass: rgba(5, 8, 20, 0.82);
+    --theme-bg-panel: rgba(5, 8, 20, 0.94);
+    --theme-page-bg: #030611;
+    --theme-page-text: #f0fdfa;
+    --theme-text-secondary: #94a3b8;
+    --theme-grid-dot: #00f0ff;
+    --theme-badge-bg: rgba(0, 240, 255, 0.12);
+    --theme-text-light: #f0fdfa;
+    --theme-text-mid: #38bdf8;
   }
 
   [data-theme='dark'] {

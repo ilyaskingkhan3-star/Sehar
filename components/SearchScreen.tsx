@@ -4,21 +4,21 @@ import {
   Globe, 
   ExternalLink, 
   Sparkles, 
-  CloudSun, 
-  MapPin, 
-  Wind, 
-  Droplets, 
-  Compass,
-  ArrowRight,
-  TrendingUp,
-  RefreshCw,
+  FileText, 
+  Brain, 
+  Clock, 
+  ArrowRight, 
+  X,
   Volume2,
-  VolumeX
+  VolumeX,
+  CheckCircle2,
+  BookOpen
 } from 'lucide-react';
-import { UserProfile, GroundingSource, WeatherData } from '../types';
+import { UserProfile, GroundingSource, Note } from '../types';
 import { askGemini } from '../services/geminiService';
-import { fetchCityWeather, POPULAR_CITIES } from '../services/weatherService';
-import { speakText, stopSpeaking, isSpeaking, subscribeToSpeakingStatus } from '../services/speechService';
+import { getStoredNotes } from '../services/storage';
+import { speakText, stopSpeaking, subscribeToSpeakingStatus } from '../services/speechService';
+import Logo from './Logo';
 
 interface SearchScreenProps {
   profile: UserProfile;
@@ -30,8 +30,24 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   onNavigateToChatWithQuery,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | 'web' | 'ai' | 'files'>('all');
   const [isSearching, setIsSearching] = useState(false);
-  const [searchResult, setSearchResult] = useState<{ text: string; sources?: GroundingSource[] } | null>(null);
+  const [searchResult, setSearchResult] = useState<{ 
+    text: string; 
+    sources?: GroundingSource[];
+    matchedNotes?: Note[];
+  } | null>(null);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('urfi_recent_searches');
+      if (saved) return JSON.parse(saved);
+    } catch (_) {}
+    return [
+      'Latest AI breakthroughs and generative agents',
+      'Pakistan tech startup updates and IT exports',
+      'Quantum computing vs Artificial Intelligence',
+    ];
+  });
   const [isSpeakingResult, setIsSpeakingResult] = useState(false);
 
   useEffect(() => {
@@ -44,286 +60,282 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     };
   }, []);
 
-  const toggleSpeakResult = () => {
-    if (isSpeakingResult) {
-      stopSpeaking();
-      setIsSpeakingResult(false);
-    } else if (searchResult?.text) {
-      stopSpeaking();
-      setIsSpeakingResult(true);
-      speakText(searchResult.text, profile.language, profile.voice, profile.speechRate || 1.0, () => {
-        setIsSpeakingResult(false);
-      });
-    }
-  };
-  
-  // Weather state
-  const [selectedCity, setSelectedCity] = useState('Islamabad');
-  const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
-  const [isWeatherLoading, setIsWeatherLoading] = useState(false);
-
-  // Suggested trending searches
-  const suggestedQueries = [
-    { title: 'AI Advancements 2026', query: 'Latest AI breakthroughs and future technology in 2026' },
-    { title: 'Pakistan Tech Ecosystem', query: 'Latest tech startups, IT export news in Pakistan' },
-    { title: 'Gold & Currency Rates', query: 'Current gold price per tola and USD to PKR rate in Pakistan today' },
-    { title: 'PSL Cricket Updates', query: 'Latest Pakistan Super League cricket match schedule and highlights' },
-    { title: 'Renewable Energy', query: 'Solar panel prices and green energy projects in Pakistan' },
-  ];
-
-  // Load weather on mount
-  useEffect(() => {
-    loadWeather('Islamabad');
-  }, []);
-
-  const loadWeather = async (city: string) => {
-    setIsWeatherLoading(true);
+  const saveRecentSearch = (query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    const updated = [trimmed, ...recentSearches.filter(s => s.toLowerCase() !== trimmed.toLowerCase())].slice(0, 8);
+    setRecentSearches(updated);
     try {
-      const data = await fetchCityWeather(city);
-      setWeatherData(data);
-      setSelectedCity(city);
-    } catch (e) {
-      console.warn('Weather error:', e);
-    } finally {
-      setIsWeatherLoading(false);
-    }
+      localStorage.setItem('urfi_recent_searches', JSON.stringify(updated));
+    } catch (_) {}
   };
 
-  const handleSearch = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!searchQuery.trim() || isSearching) return;
+  const handleSearch = async (queryToRun?: string) => {
+    const q = (queryToRun !== undefined ? queryToRun : searchQuery).trim();
+    if (!q || isSearching) return;
 
     setIsSearching(true);
     setSearchResult(null);
+    saveRecentSearch(q);
+
+    // Search local notes for user-provided files matching
+    const notes = getStoredNotes();
+    const queryLower = q.toLowerCase();
+    const matchedNotes = notes.filter(n => 
+      n.title.toLowerCase().includes(queryLower) || n.content.toLowerCase().includes(queryLower)
+    );
 
     try {
       const res = await askGemini({
-        prompt: `Conduct a real-time web search and provide a thorough, structured, grounded summary for: "${searchQuery}". Cite verified facts, dates, and insights in clean language suitable for ${profile.name}.`,
+        prompt: `Conduct a real-time web search and give a structured, factual answer for "${q}". Detail key facts, background, and practical takeaways for ${profile.name}.`,
         profile,
         useSearch: true,
       });
-      setSearchResult(res);
-    } catch (err: any) {
+
       setSearchResult({
-        text: 'Search query encountered a connection issue. Please check your query or internet connection.',
+        text: res.text,
+        sources: res.sources,
+        matchedNotes: matchedNotes.length > 0 ? matchedNotes : undefined,
+      });
+    } catch (err) {
+      setSearchResult({
+        text: 'Search query encountered a connection delay. Please retry or refine your query.',
+        matchedNotes: matchedNotes.length > 0 ? matchedNotes : undefined,
       });
     } finally {
       setIsSearching(false);
     }
   };
 
+  const handleToggleSpeak = () => {
+    if (isSpeakingResult) {
+      stopSpeaking();
+      setIsSpeakingResult(false);
+    } else if (searchResult?.text) {
+      setIsSpeakingResult(true);
+      speakText(searchResult.text, profile.language, profile.voice, profile.speechRate || 1.0, () => {
+        setIsSpeakingResult(false);
+      });
+    }
+  };
+
   return (
-    <div className="min-h-screen flex flex-col max-w-4xl mx-auto w-full pb-24 pt-4 px-4 sm:px-6 relative">
-      {/* Top Search Bar */}
-      <div className="space-y-3 mb-6">
-        <div className="flex items-center gap-2">
-          <div className="p-2 rounded-xl bg-[#00BFFF]/10 border border-[#00BFFF]/30 text-[#00E5FF]">
-            <Globe className="w-5 h-5" />
-          </div>
+    <div className="min-h-screen flex flex-col max-w-4xl mx-auto w-full pb-28 pt-3 px-4 sm:px-6 relative select-none">
+      {/* Header */}
+      <header className="flex items-center justify-between py-2 px-4 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg mb-4">
+        <div className="flex items-center gap-2.5">
+          <Logo size={32} />
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-white tracking-wider font-sans">
-              NEURAL <span className="text-[#00E5FF]">SEARCH</span>
-            </h1>
-            <p className="text-xs text-[#9AA4B2] font-mono">
-              Live Web Grounding & Real-time Intelligence
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-sm sm:text-base font-bold text-white tracking-wider font-sans">
+                SEARCH <span className="text-[#00E5FF]">ENGINE</span>
+              </h1>
+              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold bg-[#00BFFF]/15 text-[#00E5FF] border border-[#00BFFF]/30">
+                MULTI-SOURCE
+              </span>
+            </div>
+            <p className="text-[9px] text-[#9AA4B2] font-mono">
+              Live Web Grounding • AI Knowledge • User Vault
             </p>
           </div>
         </div>
+      </header>
 
-        {/* Input Form */}
-        <form onSubmit={handleSearch} className="relative flex items-center">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search the web with Google Grounding..."
-            className="w-full pl-11 pr-24 py-3.5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/30 focus:border-[#00E5FF] text-sm text-white placeholder:text-[#9AA4B2]/70 outline-none shadow-[0_8px_30px_rgba(5,8,22,0.6)] transition-all"
-          />
-          <Search className="w-5 h-5 text-[#9AA4B2] absolute left-3.5 pointer-events-none" />
-          
+      {/* Search Input Box */}
+      <form 
+        onSubmit={(e) => { e.preventDefault(); handleSearch(); }}
+        className="relative flex items-center mb-3"
+      >
+        <Search className="absolute left-4 w-5 h-5 text-[#00E5FF]" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search live web, AI intelligence, or saved user notes..."
+          className="w-full pl-12 pr-28 py-3.5 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/30 focus:border-[#00E5FF] text-xs sm:text-sm text-white placeholder:text-[#9AA4B2]/70 outline-none shadow-xl transition-all font-sans"
+        />
+
+        <div className="absolute right-2 flex items-center gap-1">
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="p-1 text-slate-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+
           <button
             type="submit"
             disabled={!searchQuery.trim() || isSearching}
-            className="absolute right-2 px-4 py-2 rounded-xl bg-gradient-to-tr from-[#00BFFF] to-[#00E5FF] text-slate-950 font-bold text-xs shadow-[0_0_15px_rgba(0,191,255,0.4)] disabled:opacity-40 hover:scale-105 active:scale-95 transition-all"
+            className="px-3.5 py-2 rounded-xl bg-gradient-to-tr from-[#00BFFF] to-[#00E5FF] text-slate-950 font-bold text-xs shadow-[0_0_12px_rgba(0,191,255,0.4)] disabled:opacity-40 cursor-pointer active:scale-95"
           >
             {isSearching ? 'Searching...' : 'Search'}
           </button>
-        </form>
-
-        {/* Suggested Queries Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-          <span className="text-[10px] font-mono text-[#9AA4B2] uppercase shrink-0 flex items-center gap-1">
-            <TrendingUp className="w-3 h-3 text-[#00E5FF]" /> Trending:
-          </span>
-          {suggestedQueries.map((item, idx) => (
-            <button
-              key={idx}
-              onClick={() => {
-                setSearchQuery(item.query);
-                setIsSearching(true);
-                askGemini({
-                  prompt: `Conduct a real-time web search for: "${item.query}". Summarize key information.`,
-                  profile,
-                  useSearch: true,
-                }).then(setSearchResult).finally(() => setIsSearching(false));
-              }}
-              className="shrink-0 px-3 py-1 rounded-full bg-white/[0.04] hover:bg-[#00BFFF]/15 border border-white/10 hover:border-[#00BFFF]/40 text-xs font-mono text-[#9AA4B2] hover:text-white transition-all active:scale-95"
-            >
-              {item.title}
-            </button>
-          ))}
         </div>
+      </form>
+
+      {/* Categories Bar */}
+      <div className="flex items-center gap-1.5 p-1 bg-white/[0.03] rounded-2xl border border-white/5 mb-4 overflow-x-auto no-scrollbar">
+        {[
+          { id: 'all', label: 'All Sources', icon: Sparkles },
+          { id: 'web', label: 'Fresh Web', icon: Globe },
+          { id: 'ai', label: 'AI Knowledge', icon: Brain },
+          { id: 'files', label: 'User Notes & Files', icon: FileText },
+        ].map(cat => {
+          const Icon = cat.icon;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setSelectedCategory(cat.id as any)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition-all shrink-0 cursor-pointer ${
+                selectedCategory === cat.id
+                  ? 'bg-[#00BFFF]/20 text-[#00E5FF] border border-[#00BFFF]/30 shadow-sm'
+                  : 'text-[#9AA4B2] hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{cat.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Main Content Area */}
-      <div className="space-y-6">
-        {/* Search Results Display */}
-        {searchResult && (
-          <div className="p-4 sm:p-6 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/30 shadow-[0_4px_25px_rgba(5,8,22,0.8)] space-y-4 animate-in fade-in">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#00E5FF]" />
-                <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                  Grounding Synthesis
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={toggleSpeakResult}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono transition-all active:scale-95 border cursor-pointer ${
-                    isSpeakingResult
-                      ? 'bg-[#00BFFF]/20 text-[#00E5FF] border-[#00BFFF]/40 shadow-[0_0_10px_rgba(0,191,255,0.3)] animate-pulse'
-                      : 'bg-white/[0.04] text-[#9AA4B2] border-white/10 hover:text-white hover:border-[#00BFFF]/30'
-                  }`}
-                  title={isSpeakingResult ? 'Stop reading summary' : 'Read aloud with Web Speech API'}
-                >
-                  {isSpeakingResult ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  <span>{isSpeakingResult ? 'Stop Speech' : 'Listen Aloud'}</span>
-                </button>
-                <button
-                  onClick={() => onNavigateToChatWithQuery(searchQuery)}
-                  className="text-[11px] font-mono text-[#00E5FF] hover:underline flex items-center gap-1"
-                >
-                  Continue in Chat →
-                </button>
-              </div>
-            </div>
-
-            {/* Content text */}
-            <div className="text-xs sm:text-sm text-slate-100 leading-relaxed whitespace-pre-wrap font-sans">
-              {searchResult.text}
-            </div>
-
-            {/* Sources List */}
-            {searchResult.sources && searchResult.sources.length > 0 && (
-              <div className="mt-4 pt-3 border-t border-white/10 space-y-2">
-                <span className="text-[10px] font-mono text-[#00E5FF] uppercase font-bold tracking-wider block">
-                  Grounding Sources ({searchResult.sources.length})
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {searchResult.sources.map((s, i) => (
-                    <a
-                      key={i}
-                      href={s.uri}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/10 flex items-center justify-between group transition-all"
-                    >
-                      <div className="min-w-0 flex-1 pr-2">
-                        <p className="text-xs font-medium text-white truncate group-hover:text-[#00E5FF]">
-                          {s.title || 'Web Resource'}
-                        </p>
-                        <p className="text-[10px] text-[#9AA4B2] truncate font-mono">
-                          {s.uri}
-                        </p>
-                      </div>
-                      <ExternalLink className="w-3.5 h-3.5 text-[#9AA4B2] group-hover:text-white shrink-0" />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Live Weather & Location Intelligence Widget */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-[#0B1020]/70 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CloudSun className="w-4 h-4 text-[#00E5FF]" />
-              <h2 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider font-mono">
-                LIVE WEATHER INTELLIGENCE
-              </h2>
-            </div>
-            <button
-              onClick={() => loadWeather(selectedCity)}
-              className="p-1 text-[#9AA4B2] hover:text-[#00E5FF] transition-colors"
-              title="Refresh Weather"
+      {/* Recent Searches Chips */}
+      {recentSearches.length > 0 && !searchResult && (
+        <div className="mb-4 p-3 rounded-2xl bg-[#0B1020]/60 border border-white/5 space-y-2">
+          <div className="flex items-center justify-between text-[10px] font-mono uppercase text-[#9AA4B2] font-bold">
+            <span className="flex items-center gap-1">
+              <Clock className="w-3 h-3 text-[#00E5FF]" />
+              Recent Searches
+            </span>
+            <button 
+              onClick={() => { setRecentSearches([]); localStorage.removeItem('urfi_recent_searches'); }}
+              className="text-slate-500 hover:text-rose-400"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isWeatherLoading ? 'animate-spin' : ''}`} />
+              Clear
             </button>
           </div>
-
-          {/* City Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-            {POPULAR_CITIES.map((city) => (
+          <div className="flex flex-wrap gap-1.5">
+            {recentSearches.map((query, idx) => (
               <button
-                key={city.name}
-                onClick={() => loadWeather(city.name)}
-                className={`px-3 py-1 rounded-full text-xs font-mono transition-all active:scale-95 shrink-0 ${
-                  selectedCity === city.name
-                    ? 'bg-[#00BFFF]/20 text-[#00E5FF] border border-[#00BFFF]/50 font-bold shadow-[0_0_8px_rgba(0,191,255,0.3)]'
-                    : 'bg-white/[0.04] text-[#9AA4B2] hover:text-white border border-white/10'
-                }`}
+                key={idx}
+                type="button"
+                onClick={() => { setSearchQuery(query); handleSearch(query); }}
+                className="px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-[#00BFFF]/15 border border-white/10 hover:border-[#00BFFF]/30 text-xs font-sans text-slate-200 transition-all cursor-pointer"
               >
-                {city.name} <span className="opacity-60 text-[10px] font-nastaliq">{city.urdu}</span>
+                {query}
               </button>
             ))}
           </div>
+        </div>
+      )}
 
-          {/* Weather Card Content */}
-          {weatherData && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-              <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-center">
-                <span className="text-[10px] text-[#9AA4B2] uppercase font-mono block">Temperature</span>
-                <span className="text-xl sm:text-2xl font-extrabold text-white font-mono mt-0.5 block">
-                  {weatherData.temp}°C
-                </span>
-                <span className="text-[11px] text-[#00E5FF] font-medium">{weatherData.condition}</span>
+      {/* Search Results Area with Multi-Source Distinction */}
+      {searchResult && (
+        <div className="space-y-4 animate-in fade-in duration-300">
+          {/* 1. Fresh Web Information Card */}
+          {(selectedCategory === 'all' || selectedCategory === 'web') && (
+            <section className="p-4 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-[#00BFFF]/30 shadow-xl space-y-3">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-1 rounded-lg bg-[#00BFFF]/15 text-[#00E5FF]">
+                    <Globe className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+                      FRESH WEB INFORMATION
+                    </h3>
+                    <p className="text-[9px] text-slate-400 font-mono">
+                      Real-time Google Grounding Verification
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleToggleSpeak}
+                  className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-[#00E5FF] transition-colors"
+                  title="Read aloud"
+                >
+                  {isSpeakingResult ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+                </button>
               </div>
 
-              <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-center">
-                <span className="text-[10px] text-[#9AA4B2] uppercase font-mono block">Feels Like</span>
-                <span className="text-xl sm:text-2xl font-extrabold text-white font-mono mt-0.5 block">
-                  {weatherData.feelsLike}°C
-                </span>
-                <span className="text-[11px] text-[#9AA4B2]">Thermal Comfort</span>
+              <div className="text-xs sm:text-sm text-slate-100 font-sans leading-relaxed whitespace-pre-wrap">
+                {searchResult.text}
               </div>
 
-              <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-center">
-                <span className="text-[10px] text-[#9AA4B2] uppercase font-mono block flex items-center justify-center gap-1">
-                  <Droplets className="w-3 h-3 text-cyan-400" /> Humidity
-                </span>
-                <span className="text-xl sm:text-2xl font-extrabold text-white font-mono mt-0.5 block">
-                  {weatherData.humidity}%
-                </span>
-                <span className="text-[11px] text-[#9AA4B2]">Relative</span>
+              {/* Verified Web Sources Links */}
+              {searchResult.sources && searchResult.sources.length > 0 && (
+                <div className="pt-2 border-t border-white/10 space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block">
+                    Verified Source References:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {searchResult.sources.map((src, idx) => (
+                      <a
+                        key={idx}
+                        href={src.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-[#00BFFF]/20 border border-white/10 hover:border-[#00BFFF]/40 text-xs font-mono text-[#00E5FF] transition-all group"
+                      >
+                        <ExternalLink className="w-3 h-3 group-hover:scale-110" />
+                        <span className="truncate max-w-[200px]">{src.title || src.uri}</span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onNavigateToChatWithQuery(`Regarding "${searchQuery}": ${searchResult.text.slice(0, 200)}... Explain further.`)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00BFFF]/15 hover:bg-[#00BFFF]/25 text-[#00E5FF] border border-[#00BFFF]/30 text-xs font-mono font-bold transition-all cursor-pointer"
+                >
+                  <span>Open in Chat & Analyze</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* 2. User-Provided Files & Notes Card */}
+          {(selectedCategory === 'all' || selectedCategory === 'files') && searchResult.matchedNotes && (
+            <section className="p-4 rounded-2xl bg-[#0B1020]/80 backdrop-blur-xl border border-amber-500/30 shadow-xl space-y-3">
+              <div className="flex items-center gap-2 border-b border-white/10 pb-2">
+                <div className="p-1 rounded-lg bg-amber-500/15 text-amber-400">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+                    USER-PROVIDED NOTES & FILES
+                  </h3>
+                  <p className="text-[9px] text-slate-400 font-mono">
+                    Found {searchResult.matchedNotes.length} matching document(s) in personal vault
+                  </p>
+                </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 text-center">
-                <span className="text-[10px] text-[#9AA4B2] uppercase font-mono block flex items-center justify-center gap-1">
-                  <Wind className="w-3 h-3 text-cyan-400" /> Wind Speed
-                </span>
-                <span className="text-xl sm:text-2xl font-extrabold text-white font-mono mt-0.5 block">
-                  {weatherData.windSpeed} km/h
-                </span>
-                <span className="text-[11px] text-[#9AA4B2]">Breeze</span>
+              <div className="space-y-2">
+                {searchResult.matchedNotes.map(n => (
+                  <div key={n.id} className="p-3 rounded-xl bg-slate-950/70 border border-white/5 space-y-1">
+                    <h4 className="text-xs font-bold text-white font-sans">{n.title}</h4>
+                    <p className="text-xs text-slate-300 font-sans line-clamp-2">{n.content}</p>
+                    <span className="text-[9px] font-mono text-amber-400">Category: {n.category}</span>
+                  </div>
+                ))}
               </div>
-            </div>
+            </section>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 };
+
+export default SearchScreen;

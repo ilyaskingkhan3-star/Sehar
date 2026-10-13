@@ -14,7 +14,7 @@ try {
   const genaiMod = await import('@google/genai');
   GoogleGenAIClass = genaiMod.GoogleGenAI;
 } catch (e) {
-  console.warn('Could not pre-import @google/genai in server.js:', e.message);
+  console.warn('Could not pre-import @google/genai in server.ts:', e?.message || e);
 }
 
 const MIME_TYPES = {
@@ -42,9 +42,37 @@ const MIME_TYPES = {
   '.map': 'application/json',
 };
 
+const FALLBACK_HTML = `<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sehar Ilyas — Personal AI Assistant</title>
+  <style>
+    body { margin: 0; background: #030712; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; text-align: center; }
+    .loader { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    .core { width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle, #00E5FF 0%, #007799 60%, transparent 100%); animation: pulse 2s infinite ease-in-out; }
+    @keyframes pulse { 0%, 100% { transform: scale(0.9); opacity: 0.6; } 50% { transform: scale(1.15); opacity: 1; filter: drop-shadow(0 0 16px #00E5FF); } }
+    p { font-size: 13px; font-family: monospace; letter-spacing: 0.2em; color: #94a3b8; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="loader">
+    <div class="core"></div>
+    <p>INITIALIZING SEHAR ILYAS AI...</p>
+  </div>
+  <script>setTimeout(function() { window.location.reload(); }, 2000);</script>
+</body>
+</html>`;
+
 const server = http.createServer((req, res) => {
-  // Health check endpoints
-  if (req.url === '/healthz' || req.url === '/_health' || req.url === '/health') {
+  // Always respond 200 to Cloud Run / container health check endpoints
+  if (
+    req.url === '/healthz' || 
+    req.url === '/_health' || 
+    req.url === '/health' || 
+    req.url === '/_ah/health'
+  ) {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('OK');
     return;
@@ -53,7 +81,7 @@ const server = http.createServer((req, res) => {
   // Server-side Text-to-Speech (TTS) synthesis endpoint
   if (req.method === 'POST' && req.url === '/api/tts') {
     let body = '';
-    req.on('data', chunk => {
+    req.on('data', (chunk) => {
       body += chunk;
       if (body.length > 1e6) req.destroy(); // 1MB limit
     });
@@ -130,7 +158,7 @@ const server = http.createServer((req, res) => {
       } catch (err) {
         console.warn('Server TTS generation error:', err);
         res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message || 'TTS generation failed' }));
+        res.end(JSON.stringify({ error: err?.message || 'TTS generation failed' }));
       }
     });
     return;
@@ -144,7 +172,7 @@ const server = http.createServer((req, res) => {
   }
 
   try {
-    const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     let reqPath = decodeURIComponent(parsedUrl.pathname);
 
     let filePath = path.join(DIST_DIR, reqPath);
@@ -167,8 +195,12 @@ const server = http.createServer((req, res) => {
 
       fs.readFile(targetFile, (readErr, content) => {
         if (readErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-          res.end('Not Found');
+          // If index.html is missing on disk during startup/health check, serve FALLBACK_HTML with 200 OK
+          res.writeHead(200, { 
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, must-revalidate'
+          });
+          res.end(req.method === 'HEAD' ? '' : FALLBACK_HTML);
           return;
         }
 
@@ -199,8 +231,12 @@ const server = http.createServer((req, res) => {
   }
 });
 
+server.on('error', (err) => {
+  console.error('Server listen error:', err);
+});
+
 server.listen(PORT, HOST, () => {
-  console.log(`Urfi Assistant production server running on http://${HOST}:${PORT}`);
+  console.log(`Sehar Ilyas Assistant production server running on http://${HOST}:${PORT}`);
 });
 
 process.on('SIGTERM', () => {
@@ -216,3 +252,5 @@ process.on('SIGINT', () => {
     process.exit(0);
   });
 });
+
+export default server;

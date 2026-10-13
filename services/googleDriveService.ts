@@ -30,8 +30,32 @@ export const GOOGLE_DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.scripts'
 ];
 
+// All Gmail scopes configured for the applet
+export const GMAIL_SCOPES = [
+  'https://mail.google.com/',
+  'https://www.googleapis.com/auth/gmail.addons.current.action.compose',
+  'https://www.googleapis.com/auth/gmail.addons.current.message.action',
+  'https://www.googleapis.com/auth/gmail.addons.current.message.metadata',
+  'https://www.googleapis.com/auth/gmail.addons.current.message.readonly',
+  'https://www.googleapis.com/auth/gmail.compose',
+  'https://www.googleapis.com/auth/gmail.insert',
+  'https://www.googleapis.com/auth/gmail.labels',
+  'https://www.googleapis.com/auth/gmail.metadata',
+  'https://www.googleapis.com/auth/gmail.modify',
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/gmail.settings.basic',
+  'https://www.googleapis.com/auth/gmail.settings.sharing'
+];
+
+// Combined Workspace scopes
+export const WORKSPACE_SCOPES = [
+  ...GOOGLE_DRIVE_SCOPES,
+  ...GMAIL_SCOPES
+];
+
 const provider = new GoogleAuthProvider();
-GOOGLE_DRIVE_SCOPES.forEach(scope => {
+WORKSPACE_SCOPES.forEach(scope => {
   provider.addScope(scope);
 });
 provider.setCustomParameters({

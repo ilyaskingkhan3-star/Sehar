@@ -4,7 +4,7 @@ export type ChatScriptMode = 'roman' | 'nastaliq';
 
 export type PromptRefinerMode = 'concise' | 'detailed';
 
-export type ThemeMode = 'ilyas-cyber' | 'neural-aurora' | 'urfi-futuristic' | 'dark' | 'light' | 'sunset-gold' | 'cyber-violet' | 'dynamic-mood';
+export type ThemeMode = 'ilyas-cyber' | 'neural-aurora' | 'urfi-futuristic' | 'dark' | 'light' | 'sunset-gold' | 'cyber-violet' | 'dynamic-mood' | 'time-of-day';
 
 export type TTSEngineMode = 'auto' | 'gemini' | 'browser';
 
@@ -30,6 +30,10 @@ export interface UserProfile {
   ttsEngineMode?: TTSEngineMode;
   chatScriptMode?: ChatScriptMode;
   promptRefinerMode?: PromptRefinerMode;
+  agentMode?: boolean;
+  requireApproval?: boolean;
+  memoryEnabled?: boolean;
+  temporaryChat?: boolean;
 }
 
 export interface GroundingSource {
@@ -42,6 +46,8 @@ export interface MessageMedia {
   type: 'image' | 'video' | 'file';
   name?: string;
   mimeType?: string;
+  size?: number;
+  extractedText?: string;
 }
 
 export type UrfiMoodType = 
@@ -55,6 +61,68 @@ export type UrfiMoodType =
   | 'focused' 
   | 'serene';
 
+export type AgentState = 
+  | 'idle' 
+  | 'thinking' 
+  | 'planning' 
+  | 'executing' 
+  | 'completed' 
+  | 'waiting_approval' 
+  | 'failed';
+
+export interface AgentStep {
+  id: string;
+  title: string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'waiting_approval';
+  detail?: string;
+  output?: string;
+  tool?: string;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  title: string;
+  description: string;
+  actionType: 'email_send' | 'file_delete' | 'system_action' | 'data_clear' | 'calendar_create';
+  payload?: any;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface AgentPlan {
+  id: string;
+  goal: string;
+  status: AgentState;
+  steps: AgentStep[];
+  currentStepIndex: number;
+  createdAt: number;
+  completedAt?: number;
+  resultSummary?: string;
+  approvalRequest?: ApprovalRequest;
+}
+
+export interface AgentTask {
+  id: string;
+  name: string;
+  goal: string;
+  status: 'queued' | 'running' | 'waiting_approval' | 'completed' | 'failed';
+  progress: number; // 0-100
+  steps: AgentStep[];
+  createdAt: number;
+  completedAt?: number;
+  result?: string;
+  approvalRequest?: ApprovalRequest;
+  category?: string;
+}
+
+export interface MemoryItem {
+  id: string;
+  key: string;
+  value: string;
+  category?: 'preference' | 'personal' | 'context' | 'instruction';
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant' | 'jarvis';
@@ -64,6 +132,9 @@ export interface Message {
   media?: MessageMedia;
   script?: ChatScriptMode;
   refinerMode?: PromptRefinerMode;
+  plan?: AgentPlan;
+  approvalRequest?: ApprovalRequest;
+  isStreaming?: boolean;
 }
 
 export interface Conversation {
@@ -72,6 +143,8 @@ export interface Conversation {
   createdAt: number;
   updatedAt: number;
   messages: Message[];
+  pinned?: boolean;
+  isTemporary?: boolean;
 }
 
 export interface Note {

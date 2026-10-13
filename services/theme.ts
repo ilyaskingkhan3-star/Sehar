@@ -1,6 +1,6 @@
 import { UrfiMoodType } from '../types';
 
-export type ThemeId = 'ilyas-cyber' | 'neural-aurora' | 'dynamic-mood' | 'urfi-futuristic' | 'dark' | 'light' | 'sunset-gold' | 'cyber-violet';
+export type ThemeId = 'ilyas-cyber' | 'neural-aurora' | 'dynamic-mood' | 'time-of-day' | 'urfi-futuristic' | 'dark' | 'light' | 'sunset-gold' | 'cyber-violet';
 
 export interface ThemeConfig {
   id: ThemeId;
@@ -16,6 +16,7 @@ export interface ThemeConfig {
   personality: string;
   isLight?: boolean;
   isDynamicMood?: boolean;
+  isTimeOfDay?: boolean;
   previewColors: string[];
 }
 
@@ -368,9 +369,138 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
     personality: 'Mysterious, visionary, and hyper-intuitive with neon amethyst pulses.',
     previewColors: ['#c084fc', '#a855f7', '#9333ea', '#170e26'],
   },
+  'time-of-day': {
+    id: 'time-of-day',
+    name: 'Time-of-Day Mode',
+    subtitle: 'Neural Aurora (Day) ↔ Sunset Gold (Evening)',
+    badge: 'Circadian Auto',
+    primaryColor: '#00f0ff',
+    secondaryColor: '#fbbf24',
+    accentColor: '#a855f7',
+    darkColor: '#030611',
+    glowColor: 'rgba(0, 240, 255, 0.45)',
+    glowStrong: 'rgba(251, 191, 36, 0.85)',
+    personality: 'Circadian smart mode: din ke auqat (06:00–16:59) mein Neural Aurora aur shaam ke auqat (17:00–05:59) mein Sunset Gold khud-ba-khud activate hoti hai.',
+    isTimeOfDay: true,
+    previewColors: ['#00f0ff', '#a855f7', '#fbbf24', '#f59e0b'],
+  },
 };
 
 export const DEFAULT_THEME: ThemeId = 'ilyas-cyber';
+
+export type TimeOfDayPhase = 'day' | 'evening';
+export type TimeOfDayThemeId = 'neural-aurora' | 'sunset-gold';
+
+export interface TimeOfDayInfo {
+  phase: TimeOfDayPhase;
+  resolvedTheme: TimeOfDayThemeId;
+  currentHour: number;
+  timeString: string;
+  nextTransition: string;
+  isSimulated: boolean;
+  previewMode: 'auto' | 'day' | 'evening';
+  eveningStartHour: number;
+  morningStartHour: number;
+}
+
+let timeOfDayPreviewMode: 'auto' | 'day' | 'evening' = (() => {
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('urfi_time_of_day_preview') as 'auto' | 'day' | 'evening';
+    if (saved === 'day' || saved === 'evening') return saved;
+  }
+  return 'auto';
+})();
+
+const timeOfDayListeners = new Set<(info: TimeOfDayInfo) => void>();
+
+export function getTimeOfDayPreview(): 'auto' | 'day' | 'evening' {
+  return timeOfDayPreviewMode;
+}
+
+export function setTimeOfDayPreview(mode: 'auto' | 'day' | 'evening'): void {
+  timeOfDayPreviewMode = mode;
+  if (typeof window !== 'undefined') {
+    if (mode === 'auto') {
+      localStorage.removeItem('urfi_time_of_day_preview');
+    } else {
+      localStorage.setItem('urfi_time_of_day_preview', mode);
+    }
+  }
+  notifyTimeOfDayListeners();
+  if (getStoredTheme() === 'time-of-day') {
+    applyThemeToDocument('time-of-day');
+  }
+}
+
+export function getTimeOfDayPhase(date = new Date()): TimeOfDayPhase {
+  if (timeOfDayPreviewMode === 'day') return 'day';
+  if (timeOfDayPreviewMode === 'evening') return 'evening';
+  const hour = date.getHours();
+  return (hour >= 17 || hour < 6) ? 'evening' : 'day';
+}
+
+export function getTimeOfDayResolvedTheme(date = new Date()): TimeOfDayThemeId {
+  return getTimeOfDayPhase(date) === 'evening' ? 'sunset-gold' : 'neural-aurora';
+}
+
+export function getTimeOfDayInfo(customDate = new Date()): TimeOfDayInfo {
+  const isSimulated = timeOfDayPreviewMode !== 'auto';
+  const phase = getTimeOfDayPhase(customDate);
+  const resolvedTheme = phase === 'evening' ? 'sunset-gold' : 'neural-aurora';
+  const hour = customDate.getHours();
+
+  const timeString = customDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const nextTransition = phase === 'day' 
+    ? 'Shaam 5:00 PM par Sunset Gold activate hogi' 
+    : 'Subah 6:00 AM par Neural Aurora activate hogi';
+
+  return {
+    phase,
+    resolvedTheme,
+    currentHour: hour,
+    timeString,
+    nextTransition,
+    isSimulated,
+    previewMode: timeOfDayPreviewMode,
+    eveningStartHour: 17,
+    morningStartHour: 6,
+  };
+}
+
+export function subscribeToTimeOfDay(listener: (info: TimeOfDayInfo) => void): () => void {
+  timeOfDayListeners.add(listener);
+  // Emit immediately
+  listener(getTimeOfDayInfo());
+  return () => {
+    timeOfDayListeners.delete(listener);
+  };
+}
+
+export function notifyTimeOfDayListeners(): void {
+  const info = getTimeOfDayInfo();
+  timeOfDayListeners.forEach(listener => {
+    try {
+      listener(info);
+    } catch (e) {
+      console.warn('Error in timeOfDay listener', e);
+    }
+  });
+}
+
+// Background circadian ticker (runs every 30 seconds)
+if (typeof window !== 'undefined') {
+  let lastPhase = getTimeOfDayPhase();
+  setInterval(() => {
+    const currentPhase = getTimeOfDayPhase();
+    if (currentPhase !== lastPhase || timeOfDayPreviewMode === 'auto') {
+      lastPhase = currentPhase;
+      notifyTimeOfDayListeners();
+      if (getStoredTheme() === 'time-of-day') {
+        applyThemeToDocument('time-of-day');
+      }
+    }
+  }, 30000);
+}
 
 export function getStoredTheme(): ThemeId {
   if (typeof window === 'undefined') return DEFAULT_THEME;
@@ -390,10 +520,34 @@ export function saveStoredTheme(theme: ThemeId): void {
 }
 
 /**
- * Returns the effective theme configuration, factoring in active mood if Dynamic Mood mode is selected.
+ * Returns the effective theme configuration, factoring in active mood or time-of-day if selected.
  */
-export function getEffectiveThemeConfig(theme: ThemeId, mood?: UrfiMoodType): ThemeConfig {
+export function getEffectiveThemeConfig(theme: ThemeId, mood?: UrfiMoodType, customDate?: Date): ThemeConfig {
   const base = THEMES[theme] || THEMES[DEFAULT_THEME];
+  
+  if (theme === 'time-of-day') {
+    const info = getTimeOfDayInfo(customDate);
+    const isEvening = info.phase === 'evening';
+    const resolvedConfig = THEMES[info.resolvedTheme];
+
+    return {
+      ...resolvedConfig,
+      id: 'time-of-day',
+      name: isEvening ? 'Time-of-Day (Sunset Gold)' : 'Time-of-Day (Neural Aurora)',
+      subtitle: isEvening 
+        ? `Shaam Ka Waqt · Sunset Gold Active (${info.timeString})`
+        : `Din Ka Waqt · Neural Aurora Active (${info.timeString})`,
+      badge: isEvening ? 'Evening · Sunset Gold' : 'Day · Neural Aurora',
+      personality: isEvening
+        ? `Circadian mode active: Shaam ke auqat hain, URFI ne warm Sunset Gold theme laga di hai. (${info.nextTransition}).`
+        : `Circadian mode active: Din ke auqat hain, URFI ne vibrant Neural Aurora theme laga di hai. (${info.nextTransition}).`,
+      previewColors: isEvening
+        ? ['#fbbf24', '#f59e0b', '#d97706', '#140d07']
+        : ['#00f0ff', '#a855f7', '#c084fc', '#030611'],
+      isTimeOfDay: true,
+    };
+  }
+
   if (theme === 'dynamic-mood') {
     const activeMood = mood || 'neutral';
     const palette = MOOD_THEME_PALETTES[activeMood] || MOOD_THEME_PALETTES.neutral;
@@ -418,6 +572,57 @@ export function getEffectiveThemeConfig(theme: ThemeId, mood?: UrfiMoodType): Th
 export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+
+  // Handle Time-of-Day Theme Mode
+  if (theme === 'time-of-day') {
+    const info = getTimeOfDayInfo();
+    const resolvedTheme = info.resolvedTheme;
+    const isEvening = info.phase === 'evening';
+
+    root.setAttribute('data-theme', resolvedTheme);
+    root.setAttribute('data-theme-mode', 'time-of-day');
+    root.setAttribute('data-time-phase', isEvening ? 'evening' : 'day');
+    root.classList.remove('light');
+    root.classList.add('dark');
+
+    // Dynamic root injection to guarantee immediate atomic transitions across all screens
+    const effective = getEffectiveThemeConfig('time-of-day', mood);
+    root.style.setProperty('--theme-primary', effective.primaryColor);
+    root.style.setProperty('--theme-secondary', effective.secondaryColor);
+    root.style.setProperty('--theme-accent', effective.accentColor);
+    root.style.setProperty('--theme-dark', effective.darkColor);
+    root.style.setProperty('--theme-glow', effective.glowColor);
+    root.style.setProperty('--theme-glow-strong', effective.glowStrong);
+
+    if (resolvedTheme === 'sunset-gold') {
+      root.style.setProperty('--theme-page-bg', '#140d07');
+      root.style.setProperty('--theme-page-text', '#fef3c7');
+      root.style.setProperty('--theme-grid-dot', '#f59e0b');
+      root.style.setProperty('--theme-bg-glass', 'rgba(26, 18, 10, 0.75)');
+      root.style.setProperty('--theme-bg-panel', 'rgba(26, 18, 10, 0.9)');
+      root.style.setProperty('--theme-border', 'rgba(245, 158, 11, 0.3)');
+      root.style.setProperty('--theme-border-subtle', 'rgba(245, 158, 11, 0.15)');
+      root.style.setProperty('--theme-badge-bg', 'rgba(245, 158, 11, 0.15)');
+      root.style.setProperty('--theme-text-light', '#fef3c7');
+      root.style.setProperty('--theme-text-mid', '#fde68a');
+    } else {
+      root.style.setProperty('--theme-page-bg', '#030611');
+      root.style.setProperty('--theme-page-text', '#f0fdfa');
+      root.style.setProperty('--theme-grid-dot', '#00f0ff');
+      root.style.setProperty('--theme-bg-glass', 'rgba(5, 8, 20, 0.82)');
+      root.style.setProperty('--theme-bg-panel', 'rgba(5, 8, 20, 0.94)');
+      root.style.setProperty('--theme-border', 'rgba(0, 240, 255, 0.25)');
+      root.style.setProperty('--theme-border-subtle', 'rgba(168, 85, 247, 0.15)');
+      root.style.setProperty('--theme-badge-bg', 'rgba(0, 240, 255, 0.12)');
+      root.style.setProperty('--theme-text-light', '#f0fdfa');
+      root.style.setProperty('--theme-text-mid', '#38bdf8');
+    }
+    return;
+  }
+
+  // Not Time-of-Day: remove mode attributes
+  root.removeAttribute('data-theme-mode');
+  root.removeAttribute('data-time-phase');
   root.setAttribute('data-theme', theme);
 
   if (theme === 'light') {
