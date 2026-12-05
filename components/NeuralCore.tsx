@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { ThemeId, THEMES } from '../services/theme';
 import { UrfiMoodType } from '../types';
 
@@ -180,9 +180,32 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
     return 'idle';
   })();
 
-  // Dynamic values based on mode & audioLevel
+  // Dynamic values based on mode & audioLevel (GPU-composited transform & opacity)
   const normalizedLevel = Math.min(Math.max(audioLevel, 0), 1);
-  const coreScale = 1 + normalizedLevel * (computedMode === 'speaking' ? 0.35 : 0.2);
+  const isSpeakingMode = computedMode === 'speaking';
+  const isListeningMode = computedMode === 'listening';
+  const showVoiceWaves = isActive || isSpeakingMode || isListeningMode || normalizedLevel > 0.05;
+
+  // Core & aura pulse amplify visibly when Urfi is speaking
+  const coreScale = 1 + normalizedLevel * (isSpeakingMode ? 0.38 : isListeningMode ? 0.2 : 0.12);
+  const auraScale = 1 + normalizedLevel * (isSpeakingMode ? 0.5 : isListeningMode ? 0.28 : 0.16);
+  const nucleusScale = 1 + normalizedLevel * (isSpeakingMode ? 0.28 : 0.12);
+  const vocalArcScale = 1 + normalizedLevel * (isSpeakingMode ? 0.34 : 0.16);
+
+  // Precompute static orbital particle geometry once
+  const orbitalParticles = useMemo(() => {
+    const angles = [0, 45, 90, 135, 180, 225, 270, 315];
+    const r = 90;
+    return angles.map((angle, i) => {
+      const rad = (angle * Math.PI) / 180;
+      return {
+        angle,
+        cx: 120 + r * Math.cos(rad),
+        cy: 120 + r * Math.sin(rad),
+        isViolet: i % 2 === 1,
+      };
+    });
+  }, []);
 
   return (
     <div 
@@ -190,8 +213,9 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
       role="img"
       aria-label={`Urfi Neural Core: ${computedMode}, Mood: ${moodEffect.label}`}
       style={{
-        transition: 'filter 0.6s ease, transform 0.6s ease'
-      }}
+        transition: 'filter 0.6s ease, transform 0.6s ease',
+        '--nc-audio': String(normalizedLevel),
+      } as React.CSSProperties}
     >
       {/* Dynamic Holographic Mood Shift Badge */}
       {isMoodShifting && (
@@ -283,16 +307,24 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
         </>
       )}
 
-      {/* 1. Deep Atmospheric Ambient Glow with Mood Color Adaptability */}
+      {/* 1. Deep Atmospheric Ambient Glow with Mood Color Adaptability (GPU transform/opacity only) */}
       <div 
-        className="absolute inset-0 rounded-full transition-all duration-700 pointer-events-none"
+        className="absolute inset-0 rounded-full pointer-events-none"
         style={{
           background: hasEmotionalFeedbackGlow
             ? `radial-gradient(circle, ${isCheerful ? 'rgba(16, 185, 129, 0.38)' : 'rgba(244, 63, 94, 0.38)'} 0%, ${isCheerful ? 'rgba(5, 150, 105, 0.22)' : 'rgba(190, 18, 60, 0.22)'} 45%, transparent 72%)`
-            : `radial-gradient(circle, ${primaryColor}40 0%, ${violetColor}25 40%, transparent 70%)`,
-          filter: `blur(${32 + normalizedLevel * 40}px)`,
-          transform: `scale(${coreScale * (computedMode === 'listening' ? 1.25 : 1.05)})`,
-          opacity: isActive ? 0.95 : (hasEmotionalFeedbackGlow ? 0.65 : 0.45),
+            : `radial-gradient(circle, ${primaryColor}45 0%, ${violetColor}28 42%, transparent 72%)`,
+          filter: 'blur(36px)',
+          transform: `scale(${auraScale * (isListeningMode ? 1.18 : isSpeakingMode ? 1.14 : 1.0)})`,
+          opacity: isSpeakingMode
+            ? Math.min(1, 0.55 + normalizedLevel * 0.45)
+            : isActive
+            ? Math.min(0.95, 0.5 + normalizedLevel * 0.4)
+            : hasEmotionalFeedbackGlow
+            ? 0.65
+            : 0.45,
+          transition: 'transform 95ms cubic-bezier(0.16, 1, 0.3, 1), opacity 120ms ease-out',
+          willChange: 'transform, opacity',
           boxShadow: isMoodShifting 
             ? `0 0 45px ${glowColor}` 
             : isCheerful
@@ -304,7 +336,7 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
       />
 
       {/* 2. Mode-Specific Outer Expanding Waves (Listening & Speaking) */}
-      {isActive && computedMode === 'listening' && (
+      {isActive && isListeningMode && (
         <>
           <div 
             className="absolute inset-2 rounded-full border border-cyan-400/30 animate-ping duration-1000 pointer-events-none"
@@ -317,12 +349,14 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
         </>
       )}
 
-      {isActive && computedMode === 'speaking' && (
+      {showVoiceWaves && isSpeakingMode && (
         <div 
-          className="absolute -inset-2 rounded-full border border-violet-400/30 animate-pulse pointer-events-none"
+          className="absolute -inset-2 rounded-full border border-violet-400/35 pointer-events-none"
           style={{ 
-            animationDuration: '1.2s',
-            transform: `scale(${1 + normalizedLevel * 0.15})`
+            transform: `scale(${1 + normalizedLevel * 0.22})`,
+            opacity: 0.28 + normalizedLevel * 0.55,
+            transition: 'transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 100ms ease-out',
+            willChange: 'transform, opacity',
           }}
         />
       )}
@@ -403,95 +437,205 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
         {/* --- Subtle Rotating Neural Particles --- */}
         <g 
           className={`transition-opacity duration-700 ${computedMode === 'thinking' ? 'animate-[spin_15s_linear_infinite]' : 'animate-[spin_40s_linear_infinite]'}`}
-          style={{ transformOrigin: '120px 120px' }}
+          style={{ transformOrigin: '120px 120px', willChange: 'transform' }}
         >
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((angle, i) => {
-            const rad = (angle * Math.PI) / 180;
-            const r = 90;
-            const cx = 120 + r * Math.cos(rad);
-            const cy = 120 + r * Math.sin(rad);
-            const isViolet = i % 2 === 1;
-            return (
-              <g key={angle}>
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={computedMode === 'thinking' ? 1.8 : 1.2}
-                  fill={isViolet ? violetColor : primaryColor}
-                  className="opacity-75 transition-colors duration-700"
-                  filter="url(#auroraGlow)"
+          {orbitalParticles.map(({ angle, cx, cy, isViolet }) => (
+            <g key={angle}>
+              <circle
+                cx={cx}
+                cy={cy}
+                r={computedMode === 'thinking' ? 1.8 : isSpeakingMode ? 1.6 : 1.2}
+                fill={isViolet ? violetColor : primaryColor}
+                className="opacity-75 transition-colors duration-700"
+                filter="url(#auroraGlow)"
+              />
+              {/* Micro connecting neural filament */}
+              {showVoiceWaves && (
+                <line
+                  x1="120"
+                  y1="120"
+                  x2={cx}
+                  y2={cy}
+                  stroke={isViolet ? violetColor : primaryColor}
+                  strokeWidth={isSpeakingMode ? '0.55' : '0.4'}
+                  strokeDasharray="2 6"
+                  style={{
+                    opacity: isSpeakingMode ? 0.18 + normalizedLevel * 0.35 : 0.22,
+                    transition: 'opacity 120ms ease-out',
+                  }}
                 />
-                {/* Micro connecting neural filament */}
-                {isActive && (
-                  <line
-                    x1="120"
-                    y1="120"
-                    x2={cx}
-                    y2={cy}
-                    stroke={isViolet ? violetColor : primaryColor}
-                    strokeWidth="0.4"
-                    strokeDasharray="2 6"
-                    className="opacity-25 transition-colors duration-700"
-                  />
-                )}
-              </g>
-            );
-          })}
+              )}
+            </g>
+          ))}
         </g>
 
-        {/* --- Waveform Waves for Listening / Speaking --- */}
-        {isActive && (computedMode === 'listening' || computedMode === 'speaking') && (
+        {/* --- Real-Time Audio-Reactive Harmonic Rings & Vocal Energy Arcs --- */}
+        {showVoiceWaves && (
           <g style={{ transformOrigin: '120px 120px' }}>
-            {[1, 2, 3].map((ringIdx) => (
+            {/* 3 Concentric Harmonic Pulse Rings driven by GPU transform & opacity */}
+            {[
+              { r: 52, boost: 0.24, baseOp: 0.22, sw: 1.1 },
+              { r: 66, boost: 0.32, baseOp: 0.17, sw: 0.9 },
+              { r: 80, boost: 0.4, baseOp: 0.12, sw: 0.75 },
+            ].map((ring, idx) => {
+              const speakMultiplier = isSpeakingMode ? 1.0 : 0.55;
+              const ringScale = 1 + normalizedLevel * ring.boost * speakMultiplier;
+              const ringOpacity = Math.min(
+                0.92,
+                ring.baseOp + normalizedLevel * (isSpeakingMode ? 0.65 - idx * 0.1 : 0.32 - idx * 0.06)
+              );
+              return (
+                <circle
+                  key={ring.r}
+                  cx="120"
+                  cy="120"
+                  r={ring.r}
+                  fill="none"
+                  stroke={idx % 2 === 1 ? violetColor : primaryColor}
+                  strokeWidth={isSpeakingMode ? ring.sw + normalizedLevel * 0.6 : ring.sw}
+                  style={{
+                    transform: `scale(${ringScale})`,
+                    transformOrigin: '120px 120px',
+                    opacity: ringOpacity,
+                    transition: 'transform 85ms cubic-bezier(0.16, 1, 0.3, 1), opacity 110ms ease-out',
+                    willChange: 'transform, opacity',
+                  }}
+                />
+              );
+            })}
+
+            {/* Continuous Speaking Outward Ripple (visible especially when Urfi is speaking) */}
+            {isSpeakingMode && (
               <circle
-                key={ringIdx}
                 cx="120"
                 cy="120"
-                r={44 + ringIdx * 14 + normalizedLevel * 18}
+                r="58"
                 fill="none"
-                stroke={ringIdx % 2 === 0 ? violetColor : primaryColor}
-                strokeWidth="0.75"
-                className="opacity-50 animate-pulse transition-colors duration-700"
-                style={{
-                  animationDuration: `${1.4 + ringIdx * 0.4}s`,
-                  animationDelay: `${ringIdx * 0.25}s`,
-                }}
+                stroke={primaryColor}
+                strokeWidth={1.1 + normalizedLevel * 0.8}
+                className="neural-core-speak-ripple"
+                filter="url(#auroraGlow)"
               />
-            ))}
+            )}
+
+            {/* Subtle Rotating Vocal Resonance Arcs reacting to audioLevel */}
+            <g
+              className="neural-core-wave-spin"
+              style={{
+                opacity: isSpeakingMode ? 0.35 + normalizedLevel * 0.6 : 0.15 + normalizedLevel * 0.35,
+                transition: 'opacity 120ms ease-out',
+              }}
+            >
+              <g
+                style={{
+                  transform: `scale(${vocalArcScale})`,
+                  transformOrigin: '120px 120px',
+                  transition: 'transform 80ms cubic-bezier(0.16, 1, 0.3, 1)',
+                  willChange: 'transform',
+                }}
+              >
+                <path
+                  d="M 88 74 A 56 56 0 0 1 152 74"
+                  fill="none"
+                  stroke={primaryColor}
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 166 88 A 56 56 0 0 1 166 152"
+                  fill="none"
+                  stroke={violetColor}
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 152 166 A 56 56 0 0 1 88 166"
+                  fill="none"
+                  stroke={primaryColor}
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 74 152 A 56 56 0 0 1 74 88"
+                  fill="none"
+                  stroke={violetColor}
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                />
+              </g>
+            </g>
           </g>
         )}
 
-        {/* --- Central Living Neural Intelligence Orb --- */}
+        {/* --- Central Living Neural Intelligence Orb (GPU-composited transform) --- */}
         <g 
-          className="transition-transform duration-300"
           style={{ 
             transform: `scale(${coreScale})`, 
-            transformOrigin: '120px 120px' 
+            transformOrigin: '120px 120px',
+            transition: 'transform 80ms cubic-bezier(0.16, 1, 0.3, 1)',
+            willChange: 'transform',
           }}
         >
           {/* Outer Atmospheric Aura */}
           <circle
             cx="120"
             cy="120"
-            r={50 + normalizedLevel * 8}
+            r="50"
             fill="url(#auroraVioletAura)"
-            className={computedMode === 'idle' ? 'animate-pulse-slow' : 'animate-pulse'}
-            style={{ animationDuration: computedMode === 'idle' ? '4s' : '1.8s' }}
+            className={computedMode === 'idle' ? 'animate-pulse-slow' : undefined}
+            style={{
+              transform: `scale(${1 + normalizedLevel * (isSpeakingMode ? 0.22 : 0.1)})`,
+              transformOrigin: '120px 120px',
+              opacity: isSpeakingMode ? 0.72 + normalizedLevel * 0.28 : 0.65 + normalizedLevel * 0.25,
+              transition: 'transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 110ms ease-out',
+              willChange: 'transform, opacity',
+            }}
+          />
+
+          {/* Speaking Resonance Bloom Ring around the core */}
+          <circle
+            cx="120"
+            cy="120"
+            r="36"
+            fill="none"
+            stroke={primaryColor}
+            strokeWidth={isSpeakingMode ? 1.5 : 0.9}
+            filter="url(#auroraGlow)"
+            style={{
+              transform: `scale(${1 + normalizedLevel * (isSpeakingMode ? 0.26 : 0.1)})`,
+              transformOrigin: '120px 120px',
+              opacity: isSpeakingMode ? 0.3 + normalizedLevel * 0.65 : normalizedLevel * 0.28,
+              transition: 'transform 75ms cubic-bezier(0.16, 1, 0.3, 1), opacity 100ms ease-out',
+              willChange: 'transform, opacity',
+            }}
           />
 
           {/* Living Luminescent Core */}
           <circle
             cx="120"
             cy="120"
-            r={32 + normalizedLevel * 6}
+            r="32"
             fill="url(#auroraCoreGradient)"
             filter="url(#auroraGlow)"
-            className={computedMode === 'idle' ? 'animate-pulse-slow' : 'animate-pulse'}
-            style={{ animationDuration: computedMode === 'idle' ? '3.5s' : '1.2s' }}
+            className={computedMode === 'idle' ? 'animate-pulse-slow' : undefined}
+            style={{
+              transform: `scale(${1 + normalizedLevel * (isSpeakingMode ? 0.16 : 0.08)})`,
+              transformOrigin: '120px 120px',
+              transition: 'transform 75ms cubic-bezier(0.16, 1, 0.3, 1)',
+              willChange: 'transform',
+            }}
           />
 
           {/* Subtle Organic Neural Nucleus Lines */}
-          <g className="opacity-75">
+          <g
+            style={{
+              transform: `scale(${nucleusScale})`,
+              transformOrigin: '120px 120px',
+              opacity: isSpeakingMode ? 0.8 + normalizedLevel * 0.2 : 0.75,
+              transition: 'transform 75ms cubic-bezier(0.16, 1, 0.3, 1), opacity 100ms ease-out',
+              willChange: 'transform, opacity',
+            }}
+          >
             {/* Center diamond ring */}
             <path
               d="M120 106 L134 120 L120 134 L106 120 Z"
@@ -508,7 +652,7 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
               x2="130"
               y2="120"
               stroke="#ffffff"
-              strokeWidth="1.2"
+              strokeWidth={isSpeakingMode ? 1.2 + normalizedLevel * 0.6 : 1.2}
               strokeLinecap="round"
               className="opacity-90"
               filter="url(#auroraGlow)"
@@ -517,7 +661,7 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
             <circle
               cx="120"
               cy="120"
-              r="2.5"
+              r={isSpeakingMode ? 2.6 + normalizedLevel * 0.9 : 2.5}
               fill="#ffffff"
               filter="url(#auroraGlow)"
             />
@@ -528,5 +672,5 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
   );
 };
 
-export default NeuralCore;
+export default React.memo(NeuralCore);
 

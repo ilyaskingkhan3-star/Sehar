@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Volume2, VolumeX, Sparkles, X, Settings2 } from 'lucide-react';
 import { UserProfile, Message, UrfiMoodType } from '../types';
 import { askGemini } from '../services/geminiService';
-import { speakText, stopSpeaking, isSpeaking, createSpeechRecognizer } from '../services/speechService';
+import { speakText, stopSpeaking, createSpeechRecognizer } from '../services/speechService';
+import { ttsEngine } from '../services/ttsEngine';
 import NeuralCore from './NeuralCore';
 import { ThemeId } from '../services/theme';
 import { detectUrfiMood } from './UrfiMoodIndicator';
@@ -28,7 +29,17 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
   const [response, setResponse] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const [ttsAudioLevel, setTtsAudioLevel] = useState(0);
   const recognizerRef = useRef<any>(null);
+
+  useEffect(() => {
+    const unsub = ttsEngine.subscribe((state) => {
+      setTtsSpeaking(state.isSpeaking);
+      setTtsAudioLevel(state.isSpeaking ? state.audioLevel : 0);
+    });
+    return () => unsub();
+  }, []);
 
   const isUrdu = profile.language === 'ur';
   const isRoman = profile.language === 'roman-ur';
@@ -179,8 +190,9 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
         {/* Visualizer NeuralCore */}
         <div className="relative my-2 py-4">
           <NeuralCore
-            isActive={isListening || isSpeaking() || isProcessing}
-            audioLevel={audioLevel || (isSpeaking() ? 0.6 : 0.1)}
+            isActive={isListening || ttsSpeaking || isProcessing}
+            mode={ttsSpeaking ? 'speaking' : isProcessing ? 'thinking' : isListening ? 'listening' : 'idle'}
+            audioLevel={ttsSpeaking ? ttsAudioLevel : audioLevel}
             theme={profile.theme as ThemeId}
             mood={currentMood}
           />
@@ -219,7 +231,7 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
             {isListening ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
           </button>
 
-          {isSpeaking() && (
+          {ttsSpeaking && (
             <button
               onClick={() => stopSpeaking()}
               className="p-3 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 transition-all cursor-pointer"

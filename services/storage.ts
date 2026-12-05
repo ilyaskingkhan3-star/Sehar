@@ -1,16 +1,17 @@
-import { UserProfile, UserLanguage, ThemeMode, Note, Task, Reminder, Conversation, Message } from '../types';
+import { UserProfile, UserLanguage, ThemeMode, Note, Task, Reminder, Alarm, Conversation, Message } from '../types';
 
 const STORAGE_KEYS = {
   PROFILE: 'urfi_user_profile',
   NOTES: 'urfi_notes',
   TASKS: 'urfi_tasks',
   REMINDERS: 'urfi_reminders',
+  ALARMS: 'urfi_alarms',
   CONVERSATIONS: 'urfi_conversations',
   ACTIVE_CONV_ID: 'urfi_active_conv_id',
 };
 
 export const DEFAULT_PROFILE: UserProfile = {
-  name: 'Sehar Ilyas',
+  name: 'Ilyas',
   language: 'ur',
   voice: 'Kore',
   theme: 'urfi-futuristic',
@@ -57,29 +58,18 @@ export function getStoredNotes(): Note[] {
           id: 'note-1',
           title: 'خوش آمدید - URFI AI',
           content: 'السلام علیکم الیاس صاحب! میں آپ کی ذاتی اسسٹنٹ عرفی ہوں۔ آپ مجھ سے اردو، رومن اردو اور انگلش میں بات کر سکتے ہیں۔ کوئی بھی کام ہو، میں حاضر ہوں۔',
-          category: 'Personal',
-          tags: ['Personal', 'Welcome'],
+          category: 'ذاتی',
           createdAt: Date.now() - 3600000,
           updatedAt: Date.now() - 3600000,
           pinned: true,
         },
         {
           id: 'note-2',
-          title: 'Project Roadmap 2026',
-          content: '1. AI Voice Integration for mobile app\n2. Real-time Urdu translation module\n3. Daily productivity dashboard with automated reminders',
-          category: 'Work',
-          tags: ['Work', 'Projects', 'AI'],
+          title: 'Project Ideas 2026',
+          content: '1. AI Voice Integration for mobile\n2. Real-time Urdu translation module\n3. Daily productivity dashboard with automated reminders',
+          category: 'کام',
           createdAt: Date.now() - 7200000,
           updatedAt: Date.now() - 7200000,
-        },
-        {
-          id: 'note-3',
-          title: 'Creative Concepts & Ideas',
-          content: 'New thoughts on natural Urdu voice prompts, responsive neural visuals, and offline local cache for rapid note taking.',
-          category: 'Ideas',
-          tags: ['Ideas', 'Creative', 'Brainstorm'],
-          createdAt: Date.now() - 10800000,
-          updatedAt: Date.now() - 10800000,
         }
       ];
       localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(initialNotes));
@@ -181,6 +171,28 @@ export function saveStoredReminders(reminders: Reminder[]): void {
   localStorage.setItem(STORAGE_KEYS.REMINDERS, JSON.stringify(reminders));
 }
 
+// --- Alarms ---
+export function getStoredAlarms(): Alarm[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ALARMS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function saveStoredAlarms(alarms: Alarm[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.ALARMS, JSON.stringify(alarms));
+  } catch (e) {
+    console.error('Error saving alarms:', e);
+  }
+}
+
 // --- Conversations & Chat History ---
 export function getStoredConversations(): Conversation[] {
   if (typeof window === 'undefined') return [];
@@ -210,6 +222,7 @@ export function clearAllUserData(): void {
   localStorage.removeItem(STORAGE_KEYS.NOTES);
   localStorage.removeItem(STORAGE_KEYS.TASKS);
   localStorage.removeItem(STORAGE_KEYS.REMINDERS);
+  localStorage.removeItem(STORAGE_KEYS.ALARMS);
   localStorage.removeItem(STORAGE_KEYS.CONVERSATIONS);
   localStorage.removeItem(STORAGE_KEYS.ACTIVE_CONV_ID);
   localStorage.removeItem('urfi_theme');

@@ -125,9 +125,6 @@ export function generateBackupPlainText(
         lines.push('');
         lines.push(`### Note ${idx + 1}: ${note.title || 'Untitled Note'}`);
         lines.push(`Category: ${note.category || 'General'} ${note.pinned ? '| Pinned: Yes' : ''}`);
-        if (note.tags && note.tags.length > 0) {
-          lines.push(`Tags: ${note.tags.map(t => `#${t}`).join(', ')}`);
-        }
         lines.push(`Last Updated: ${new Date(note.updatedAt || note.createdAt || Date.now()).toLocaleString()}`);
         lines.push('--- Content ---');
         lines.push(note.content || '(Empty)');
@@ -140,36 +137,6 @@ export function generateBackupPlainText(
   lines.push('================================================================');
   lines.push('End of Backup. URFI AI Voice Assistant.');
   lines.push('================================================================');
-
-  return lines.join('\n');
-}
-
-/**
- * Generates clean plain text for a single note export
- */
-export function generateSingleNotePlainText(note: Note): string {
-  const lines: string[] = [];
-  const exportDate = new Date(note.updatedAt || note.createdAt || Date.now()).toLocaleString();
-  const safeTitle = note.title?.trim() || 'Untitled Note';
-
-  lines.push('================================================================');
-  lines.push(`URFI AI ASSISTANT - NOTE EXPORT`);
-  lines.push(`Title: ${safeTitle}`);
-  lines.push(`Category: ${note.category || 'General'}`);
-  if (note.tags && note.tags.length > 0) {
-    lines.push(`Tags: ${note.tags.map(t => `#${t}`).join(', ')}`);
-  }
-  lines.push(`Date: ${exportDate}`);
-  if (note.pinned) {
-    lines.push(`Pinned: Yes`);
-  }
-  lines.push('================================================================');
-  lines.push('');
-  lines.push(note.content || '(No Content)');
-  lines.push('');
-  lines.push('----------------------------------------------------------------');
-  lines.push('Exported via URFI AI Voice Assistant');
-  lines.push('----------------------------------------------------------------');
 
   return lines.join('\n');
 }

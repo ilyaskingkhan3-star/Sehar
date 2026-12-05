@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import { UserLanguage, TTSEngineMode, TTSState } from '../types';
 
 export interface TTSOptions {
@@ -166,18 +165,6 @@ class TTSEngine {
     }
   }
 
-  private getApiKey(): string {
-    return (
-      (typeof process !== 'undefined' && (process.env.API_KEY || process.env.GEMINI_API_KEY)) ||
-      (typeof window !== 'undefined' && (
-        (window as any).GEMINI_API_KEY ||
-        (window as any).API_KEY ||
-        localStorage.getItem('urfi_apiKey') ||
-        localStorage.getItem('gemini_api_key')
-      )) ||
-      ''
-    );
-  }
 
   private updateState(partial: Partial<TTSState>) {
     this.state = { ...this.state, ...partial };
@@ -383,8 +370,7 @@ class TTSEngine {
   }
 
   /**
-   * Synthesizes audio using Gemini 3.8 Flash Lite TTS.
-   * Tries server-side /api/tts endpoint first, then direct SDK fallback.
+   * Synthesizes audio using Gemini 3.8 Flash Lite TTS via the server-side /api/tts endpoint.
    */
   private async synthesizeWithGemini(
     text: string, 
@@ -396,66 +382,31 @@ class TTSEngine {
       ? 'A natural, articulate, warm, and crystal-clear female Pakistani Urdu voice with proper enunciation and respectful feminine diction.'
       : 'A natural, warm, articulate female Pakistani English and Roman Urdu voice with clean consonants, clear vowels, and polite cadence.';
 
-    // 1. Attempt Server-side /api/tts endpoint
-    try {
-      const response = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: text.slice(0, 1200),
-          voice: voiceName,
-          style: stylePrompt
-        })
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.audioBase64) {
-          return this.base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
-        }
-      }
-    } catch (e) {
-      // Server route may be unavailable in some dev contexts
-    }
-
-    // 2. Direct SDK Fallback (via client-available API key)
-    const apiKey = this.getApiKey();
-    if (!apiKey) {
-      throw new Error('No API key available for Gemini TTS');
-    }
-
-    const ai = new GoogleGenAI({ apiKey });
-    const res = await ai.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: text.slice(0, 1200),
-              speechMetadata: {
-                style: stylePrompt
-              }
-            }
-          ]
-        }
-      ] as any,
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: voiceName || 'Kore' }
-          }
-        }
-      }
+    const response = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: text.slice(0, 1200),
+        voice: voiceName,
+        style: stylePrompt
+      })
     });
 
-    const base64Audio = res.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!base64Audio) {
+    if (!response.ok) {
+      let errMsg = `TTS server request failed (${response.status})`;
+      try {
+        const errData = await response.json();
+        if (errData?.error) errMsg = errData.error;
+      } catch (_) {}
+      throw new Error(errMsg);
+    }
+
+    const data = await response.json();
+    if (!data.audioBase64) {
       throw new Error('Gemini TTS returned no audio data');
     }
 
-    return this.base64ToBlobUrl(base64Audio, 'audio/wav');
+    return this.base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
   }
 
   private base64ToBlobUrl(base64: string, mimeType: string): string {
@@ -721,8 +672,8 @@ class TTSEngine {
   public async playAudition(voice: string, language: UserLanguage = 'roman-ur'): Promise<void> {
     const isUrdu = language === 'ur';
     const sample = isUrdu
-      ? `میں عُرفی ہوں، سحر الیاس۔ یہ ${voice} کی آواز کا قدرتی نمونہ ہے۔`
-      : `Hello! Main URFI hoon, Sehar Ilyas. Yeh ${voice} ki qudrati female awaaz ka namoona hai.`;
+      ? `میں عُرفی ہوں، الیاس۔ یہ ${voice} کی آواز کا قدرتی نمونہ ہے۔`
+      : `Hello! Main URFI hoon, Ilyas. Yeh ${voice} ki qudrati female awaaz ka namoona hai.`;
 
     await this.speak(sample, {
       voice,

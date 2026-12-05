@@ -158,6 +158,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
 
         {/* Switch */}
         <button
+          type="button"
           onClick={handleToggleEnable}
           disabled={!isSupported}
           className={`w-11 h-6 rounded-full transition-all relative p-0.5 ${
@@ -228,6 +229,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
                 )}
               </div>
               <button
+                type="button"
                 onClick={() => handleApplyPhrase(customInput)}
                 disabled={!customInput.trim() || customInput.trim() === config.phrase}
                 className="px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 disabled:hover:bg-cyan-500/20 text-cyan-300 text-[10px] font-bold tracking-wider uppercase border border-cyan-500/30 transition-all active:scale-95 shrink-0"
@@ -247,6 +249,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
                 const isActive = normalizePhrase(config.phrase) === normalizePhrase(item.phrase);
                 return (
                   <button
+                    type="button"
                     key={item.phrase}
                     onClick={() => handleApplyPhrase(item.phrase)}
                     className={`px-2.5 py-1 rounded-md text-[9px] font-mono transition-all flex items-center gap-1.5 border ${
@@ -276,6 +279,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
               <div className="grid grid-cols-3 gap-1">
                 {(['loose', 'standard', 'strict'] as const).map((mode) => (
                   <button
+                    type="button"
                     key={mode}
                     onClick={() => onChangeConfig({ ...config, sensitivity: mode })}
                     className={`py-1 text-[9px] uppercase font-bold rounded border transition-all ${
@@ -298,6 +302,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
                 <span className="text-[9px] text-slate-300">Play Sci-Fi Chime</span>
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => playWakeChime()}
                     className="text-[8px] text-cyan-400 hover:text-cyan-300 p-0.5 uppercase underline"
                     title="Preview Chime Sound"
@@ -305,6 +310,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
                     Audition
                   </button>
                   <button
+                    type="button"
                     onClick={() => onChangeConfig({ ...config, playChime: !config.playChime })}
                     className={`w-7 h-4 rounded-full transition-all relative ${
                       config.playChime ? 'bg-cyan-500' : 'bg-slate-700'
@@ -330,6 +336,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
               </span>
             </div>
             <button
+              type="button"
               onClick={() => onChangeConfig({ ...config, autoConnectLive: !config.autoConnectLive })}
               className={`px-2.5 py-1 rounded text-[9px] font-mono font-bold uppercase border transition-all ${
                 config.autoConnectLive
@@ -356,6 +363,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
 
                 {!isTesting ? (
                   <button
+                    type="button"
                     onClick={startTest}
                     className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-[9px] font-bold uppercase tracking-wider transition-all active:scale-95 flex items-center gap-1.5"
                   >
@@ -366,6 +374,7 @@ export const WakeWordSettingsSection: React.FC<WakeWordSettingsSectionProps> = (
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => stopTest()}
                     className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[9px] font-bold uppercase tracking-wider transition-all"
                   >

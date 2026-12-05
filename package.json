@@ -4,10 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "tsx server.ts",
     "build": "vite build",
-    "gcp-build": "vite build",
-    "prestart": "vite build",
     "start": "node server.ts",
     "preview": "vite preview",
     "lint": "tsc --noEmit"
@@ -16,15 +14,22 @@
     "@capacitor/android": "^8.3.0",
     "@capacitor/cli": "^8.3.0",
     "@capacitor/core": "^8.3.0",
-    "@google/genai": "^1.44.0",
+    "@google/genai": "^3.6.1",
     "@tailwindcss/vite": "^4.2.1",
-    "@types/node": "^22.14.0",
-    "@vitejs/plugin-react": "^5.0.0",
+    "@types/express": "^5.0.6",
+    "@types/ws": "^8.18.2",
+    "express": "^5.3.0",
     "firebase": "^12.19.0",
     "lucide-react": "^1.47.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "tailwindcss": "^4.2.1",
+    "tsx": "^4.23.15",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@vitejs/plugin-react": "^5.0.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
   }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { User, Shield, Sparkles, Heart, Globe, Volume2, Palette, X, Save, Check, Type, Sliders, Zap, BookOpen } from 'lucide-react';
-import { UserProfile, UserLanguage, ThemeMode, ChatScriptMode, PromptRefinerMode } from '../types';
+import { User, Shield, Sparkles, Heart, Globe, Volume2, Palette, X, Save, Check } from 'lucide-react';
+import { UserProfile, UserLanguage, ThemeMode } from '../types';
 
 interface ProfileModalProps {
   profile: UserProfile;
@@ -15,24 +15,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onClose,
   onSaveProfile,
 }) => {
-  const [name, setName] = useState(profile.name && profile.name !== 'Ilyas' ? profile.name : 'Sehar Ilyas');
+  const [name, setName] = useState(profile.name || 'Ilyas');
   const [language, setLanguage] = useState<UserLanguage>(profile.language || 'ur');
-  const [chatScriptMode, setChatScriptMode] = useState<ChatScriptMode>(() => {
-    if (profile.chatScriptMode) return profile.chatScriptMode;
-    try {
-      const saved = localStorage.getItem('urfi_chat_script_mode');
-      if (saved === 'nastaliq' || saved === 'roman') return saved;
-    } catch (_) {}
-    return 'roman';
-  });
-  const [promptRefinerMode, setPromptRefinerMode] = useState<PromptRefinerMode>(() => {
-    if (profile.promptRefinerMode) return profile.promptRefinerMode;
-    try {
-      const saved = localStorage.getItem('urfi_prompt_refiner_mode');
-      if (saved === 'detailed' || saved === 'concise') return saved;
-    } catch (_) {}
-    return 'concise';
-  });
   const [voice, setVoice] = useState(profile.voice || 'Kore');
   const [theme, setTheme] = useState<ThemeMode>(profile.theme || 'urfi-futuristic');
   const [topicsInput, setTopicsInput] = useState(profile.favoriteTopics.join(', '));
@@ -45,17 +29,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      localStorage.setItem('urfi_chat_script_mode', chatScriptMode);
-      localStorage.setItem('urfi_prompt_refiner_mode', promptRefinerMode);
-    } catch (_) {}
-
     const updated: UserProfile = {
       ...profile,
-      name: name.trim() || 'Sehar Ilyas',
+      name: name.trim() || 'Ilyas',
       language,
-      chatScriptMode,
-      promptRefinerMode,
       voice,
       theme,
       favoriteTopics: topicsInput
@@ -138,90 +115,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   {lang.label}
                 </button>
               ))}
-            </div>
-          </div>
-
-          {/* Text Chat Response Script Mode */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-mono uppercase tracking-wider text-slate-300 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Type className="w-3.5 h-3.5 text-[var(--theme-primary)]" />
-                <span>{isUrdu ? 'متنی رسم الخط (Chat Script)' : 'Chat Response Script'}</span>
-              </span>
-              <span className="text-[10px] text-[var(--theme-primary)] font-bold">
-                {chatScriptMode === 'nastaliq' ? 'نستعلیق رسم الخط' : 'Roman Urdu'}
-              </span>
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setChatScriptMode('roman')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
-                  chatScriptMode === 'roman'
-                    ? 'bg-[var(--theme-primary)] text-slate-950 border-[var(--theme-primary)] shadow-md'
-                    : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                }`}
-              >
-                <span className="font-bold font-mono">Roman Urdu</span>
-                <span className="text-[10px] opacity-75">English / Latin Letters</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setChatScriptMode('nastaliq')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
-                  chatScriptMode === 'nastaliq'
-                    ? 'bg-[var(--theme-primary)] text-slate-950 border-[var(--theme-primary)] shadow-md'
-                    : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                }`}
-              >
-                <span className="font-bold font-nastaliq text-sm">نستعلیق رسم الخط</span>
-                <span className="text-[10px] opacity-75">Native Urdu Script</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Smart Prompt Refiner Mode */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-mono uppercase tracking-wider text-slate-300 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-[var(--theme-primary)]" />
-                <span>Smart Prompt Refiner</span>
-              </span>
-              <span className="text-[10px] text-[var(--theme-primary)] font-bold uppercase">
-                {promptRefinerMode === 'concise' ? '⚡ Concise' : '📖 Detailed'}
-              </span>
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setPromptRefinerMode('concise')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
-                  promptRefinerMode === 'concise'
-                    ? 'bg-[var(--theme-primary)] text-slate-950 border-[var(--theme-primary)] shadow-md'
-                    : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center gap-1 font-bold">
-                  <Zap className="w-3 h-3" />
-                  <span>Concise</span>
-                </div>
-                <span className="text-[10px] opacity-75">Direct & Crisp (~2-4 lines)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPromptRefinerMode('detailed')}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
-                  promptRefinerMode === 'detailed'
-                    ? 'bg-[var(--theme-primary)] text-slate-950 border-[var(--theme-primary)] shadow-md'
-                    : 'bg-white/5 text-slate-300 border-white/10 hover:border-white/20'
-                }`}
-              >
-                <div className="flex items-center gap-1 font-bold">
-                  <BookOpen className="w-3 h-3" />
-                  <span>Detailed</span>
-                </div>
-                <span className="text-[10px] opacity-75">Thorough & In-Depth</span>
-              </button>
             </div>
           </div>
 

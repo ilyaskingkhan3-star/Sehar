@@ -224,45 +224,13 @@ interface UrfiMoodIndicatorProps {
   mood: UrfiMoodType;
   showDetails?: boolean;
   detectedSentiment?: SentimentAnalysisResult | null;
-  onMoodChange?: (mood: UrfiMoodType) => void;
-  isDynamicThemeActive?: boolean;
 }
 
-export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({ 
-  mood, 
-  detectedSentiment, 
-  onMoodChange,
-  isDynamicThemeActive = false
-}) => {
+export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({ mood, detectedSentiment }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isShifting, setIsShifting] = useState(false);
-  const [isAutoCycling, setIsAutoCycling] = useState(false);
   const prevMoodRef = useRef<UrfiMoodType>(mood);
-  const cycleTimerRef = useRef<any>(null);
   const details = URFI_MOODS[mood] || URFI_MOODS.neutral || URFI_MOODS.focused;
-
-  const MOOD_KEYS: UrfiMoodType[] = [
-    'focused',
-    'empathetic',
-    'creative',
-    'analytical',
-    'cheerful',
-    'serene',
-    'concerned',
-    'neutral',
-  ];
-
-  const MOOD_ANIM_EFFECTS: Record<UrfiMoodType, string> = {
-    focused: 'Calm Blue Shift',
-    empathetic: 'Warm Amber Pulse',
-    creative: 'Golden Flare Shimmer',
-    analytical: 'Precision Cyan Scan',
-    cheerful: 'Emerald Bloom Surge',
-    happy: 'Emerald Bloom Surge',
-    serene: 'Tranquil Teal Tide',
-    concerned: 'Protective Rose Pulse',
-    neutral: 'Harmonic Equilibrium',
-  };
 
   useEffect(() => {
     if (prevMoodRef.current !== mood) {
@@ -270,47 +238,18 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
       prevMoodRef.current = mood;
       const timer = setTimeout(() => {
         setIsShifting(false);
-      }, 2300);
+      }, 1000);
       return () => clearTimeout(timer);
     }
   }, [mood]);
-
-  // Clean up auto-cycling on unmount
-  useEffect(() => {
-    return () => {
-      if (cycleTimerRef.current) clearInterval(cycleTimerRef.current);
-    };
-  }, []);
-
-  const handleSelectMood = (selectedMood: UrfiMoodType) => {
-    if (onMoodChange) {
-      onMoodChange(selectedMood);
-    }
-  };
-
-  const toggleAutoCycle = () => {
-    if (isAutoCycling) {
-      if (cycleTimerRef.current) clearInterval(cycleTimerRef.current);
-      setIsAutoCycling(false);
-    } else {
-      setIsAutoCycling(true);
-      let idx = MOOD_KEYS.indexOf(mood);
-      cycleTimerRef.current = setInterval(() => {
-        idx = (idx + 1) % MOOD_KEYS.length;
-        if (onMoodChange) {
-          onMoodChange(MOOD_KEYS[idx]);
-        }
-      }, 2600);
-    }
-  };
 
   return (
     <div className="relative inline-flex items-center">
       <button
         id="urfi-mood-badge"
         onClick={() => setIsOpen(!isOpen)}
-        title={`Urfi Mood: ${details.label} (${details.romanUrduLabel}) • Neural Core: ${MOOD_ANIM_EFFECTS[mood]}`}
-        className={`relative group flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono tracking-wider backdrop-blur-md border ${details.bgClass} ${details.borderClass} hover:scale-105 active:scale-95 shadow-sm overflow-visible cursor-pointer ${isShifting ? 'urfi-mood-shifting' : ''}`}
+        title={`Urfi Mood: ${details.label} (${details.romanUrduLabel})`}
+        className={`relative group flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono tracking-wider backdrop-blur-md border ${details.bgClass} ${details.borderClass} hover:scale-105 active:scale-95 shadow-sm overflow-visible ${isShifting ? 'urfi-mood-shifting' : ''}`}
         style={{
           '--mood-color': details.color,
           '--mood-glow': details.glowColor,
@@ -324,7 +263,7 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
         {isShifting && (
           <span 
             key={`pulse-ring-${mood}`}
-            className="absolute -inset-1.5 rounded-full pointer-events-none urfi-mood-pulse-ring z-0"
+            className="absolute -inset-1 rounded-full pointer-events-none urfi-mood-pulse-ring z-0"
             style={{
               border: `2px solid ${details.color}`,
               '--mood-glow': details.glowColor,
@@ -336,7 +275,7 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
         {isShifting && (
           <span 
             key={`aura-${mood}`}
-            className="absolute inset-0 rounded-full opacity-35 pointer-events-none animate-ping"
+            className="absolute inset-0 rounded-full opacity-30 pointer-events-none animate-ping"
             style={{ backgroundColor: details.color }}
           />
         )}
@@ -372,18 +311,9 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
         <span className="opacity-70 text-[9px] font-normal hidden md:inline transition-opacity duration-500 z-10">
           ({details.label})
         </span>
-
-        {/* Live Active Animation Tag */}
-        {isShifting && (
-          <span 
-            className="hidden lg:inline px-1.5 py-0.2 rounded text-[8px] font-mono font-bold uppercase tracking-tight bg-white/10 text-white animate-pulse"
-          >
-            ⚡ {MOOD_ANIM_EFFECTS[mood]}
-          </span>
-        )}
       </button>
 
-      {/* Popover explaining Urfi's current sentiment & Interactive Mood Switcher */}
+      {/* Popover explaining Urfi's current sentiment */}
       {isOpen && (
         <>
           <div 
@@ -391,19 +321,18 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
             onClick={() => setIsOpen(false)} 
           />
           <div 
-            className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-80 sm:w-88 p-4 rounded-2xl glass-panel border z-40 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200"
+            className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-72 p-3.5 rounded-2xl glass-panel border z-40 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200"
             style={{
-              borderColor: `${details.color}50`,
-              boxShadow: `0 12px 36px rgba(0, 0, 0, 0.85), 0 0 24px ${details.glowColor}`,
+              borderColor: `${details.color}40`,
+              boxShadow: `0 8px 30px rgba(0, 0, 0, 0.8), 0 0 20px ${details.glowColor}`,
               transition: 'border-color 0.5s ease, box-shadow 0.5s ease'
             }}
           >
-            {/* Header */}
-            <div className="flex items-center justify-between mb-2.5 pb-2.5 border-b border-white/10">
+            <div className="flex items-center justify-between mb-2 pb-2 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <div 
-                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 shadow-sm"
-                  style={{ backgroundColor: `${details.color}25`, color: details.color, border: `1px solid ${details.color}40` }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: `${details.color}25`, color: details.color }}
                 >
                   {details.iconSvg}
                 </div>
@@ -411,122 +340,24 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
                     Urfi Mood: <span style={{ color: details.color }}>{details.romanUrduLabel}</span>
                   </div>
-                  <div className="text-[9px] text-slate-300 font-mono">
+                  <div className="text-[9px] text-slate-400 font-mono">
                     {details.label} • {details.urduScript}
                   </div>
                 </div>
               </div>
               <button 
                 onClick={() => setIsOpen(false)} 
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 text-xs cursor-pointer transition-colors"
+                className="text-slate-400 hover:text-white p-1 rounded text-xs cursor-pointer"
               >
                 ✕
               </button>
             </div>
-
-            {/* NeuralCore Trigger Effect Banner */}
-            <div 
-              className="mb-2 px-3 py-2 rounded-xl text-[11px] font-mono flex items-center justify-between gap-2 border"
-              style={{
-                backgroundColor: `${details.color}15`,
-                borderColor: `${details.color}35`,
-                color: details.color
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full animate-ping shrink-0" style={{ backgroundColor: details.color }} />
-                <span className="font-semibold">NeuralCore Effect:</span>
-              </div>
-              <span className="font-bold text-white drop-shadow-sm">
-                {MOOD_ANIM_EFFECTS[mood]}
-              </span>
-            </div>
-
-            {/* Dynamic Mood Theme Palette Active Badge */}
-            {isDynamicThemeActive && (
-              <div 
-                className="mb-2.5 px-2.5 py-1.5 rounded-xl text-[9px] font-mono flex items-center justify-between border"
-                style={{
-                  backgroundColor: `${details.color}10`,
-                  borderColor: `${details.color}35`,
-                  color: details.color
-                }}
-              >
-                <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider">
-                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                  Dynamic Mood Theme Active
-                </span>
-                <span className="text-slate-300 font-sans">Palette auto-synced</span>
-              </div>
-            )}
-
-            {/* Urdu / Sentiment Description */}
-            <p className="text-[11px] text-slate-200 leading-relaxed font-sans mb-3">
+            <p className="text-[11px] text-slate-200 leading-relaxed font-sans">
               {details.description}
             </p>
 
-            {/* Interactive Mood Selector Grid */}
-            <div className="pt-2.5 border-t border-white/10">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-300">
-                  Mizaaj Badlein (Trigger Animation):
-                </span>
-                <button
-                  onClick={toggleAutoCycle}
-                  className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold transition-all cursor-pointer ${
-                    isAutoCycling 
-                      ? 'bg-amber-500/30 text-amber-200 border border-amber-400/50 animate-pulse' 
-                      : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
-                  }`}
-                  title="Cycle through all moods automatically"
-                >
-                  {isAutoCycling ? '⏸ Stop Cycle' : '▶ Auto Cycle'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                {MOOD_KEYS.map((mKey) => {
-                  const item = URFI_MOODS[mKey];
-                  if (!item) return null;
-                  const isSelected = mood === mKey;
-                  return (
-                    <button
-                      key={mKey}
-                      onClick={() => handleSelectMood(mKey)}
-                      className={`flex items-center gap-2 p-1.5 rounded-xl border text-left transition-all active:scale-95 cursor-pointer ${
-                        isSelected
-                          ? 'border-white/60 bg-white/15 shadow-md'
-                          : 'border-white/5 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/20'
-                      }`}
-                      style={{
-                        borderColor: isSelected ? item.color : undefined,
-                        boxShadow: isSelected ? `0 0 12px ${item.glowColor}` : undefined
-                      }}
-                    >
-                      <div 
-                        className="w-5 h-5 rounded-lg flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${item.color}25`, color: item.color }}
-                      >
-                        {item.iconSvg}
-                      </div>
-                      <div className="overflow-hidden">
-                        <div className="text-[10px] font-bold text-white truncate leading-tight flex items-center gap-1">
-                          {item.romanUrduLabel}
-                          {isSelected && <span className="text-[8px]" style={{ color: item.color }}>●</span>}
-                        </div>
-                        <div className="text-[8px] font-mono text-slate-400 truncate">
-                          {MOOD_ANIM_EFFECTS[mKey]}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Detected Keywords Section */}
             {detectedSentiment && detectedSentiment.detectedKeywords.length > 0 && (
-              <div className="mt-3 pt-2 border-t border-white/10">
+              <div className="mt-2 pt-2 border-t border-white/10">
                 <div className="text-[9px] font-mono text-slate-400 mb-1">
                   Pehchanay Gaye Alfaaz:
                 </div>
@@ -548,12 +379,11 @@ export const UrfiMoodIndicator: React.FC<UrfiMoodIndicatorProps> = ({
               </div>
             )}
 
-            {/* Footer */}
-            <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[9px] text-slate-400 font-mono">
+            <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-between text-[9px] text-slate-400 font-mono">
               <span>Urdu Sentiment Engine</span>
               <span className="text-emerald-400 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                NeuralCore Live Synced
+                Live Sync
               </span>
             </div>
           </div>

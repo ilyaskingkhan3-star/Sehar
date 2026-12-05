@@ -28,9 +28,12 @@ import {
   ShieldCheck,
   Lock,
   Wrench,
-  Clock
+  Clock,
+  ArrowLeft,
+  Headphones,
+  Mic
 } from 'lucide-react';
-import { UserProfile, ThemeMode, ChatScriptMode, PromptRefinerMode, UserLanguage, TTSEngineMode } from '../types';
+import { UserProfile, ThemeMode, ChatScriptMode, PromptRefinerMode, UserLanguage, TTSEngineMode, WakeWordConfig } from '../types';
 import { THEMES, ThemeId, getTimeOfDayInfo } from '../services/theme';
 import Logo from './Logo';
 import { ScriptModeToggle } from './ScriptModeToggle';
@@ -39,6 +42,8 @@ import { GmailSettingsSection } from './GmailSettingsSection';
 import { GoogleDriveSettingsSection } from './GoogleDriveSettingsSection';
 import { isMemoryEnabled, setMemoryEnabled, clearMemories } from '../services/memoryService';
 import { MemoryModal } from './MemoryModal';
+import WakeWordSettingsSection from './WakeWordSettingsSection';
+import { WakeWordStatus } from '../services/wakeWordService';
 
 interface SettingsScreenProps {
   profile: UserProfile;
@@ -49,6 +54,10 @@ interface SettingsScreenProps {
   onScriptModeChange?: (mode: ChatScriptMode) => void;
   onOpenGmailModal?: () => void;
   onOpenDriveModal?: () => void;
+  onBackToHome?: () => void;
+  wakeWordConfig?: WakeWordConfig;
+  onChangeWakeWordConfig?: (newConfig: WakeWordConfig) => void;
+  wakeWordStatus?: WakeWordStatus;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
@@ -60,6 +69,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onScriptModeChange,
   onOpenGmailModal = () => {},
   onOpenDriveModal = () => {},
+  onBackToHome,
+  wakeWordConfig,
+  onChangeWakeWordConfig,
+  wakeWordStatus,
 }) => {
   // State variables for all settings
   const [name, setName] = useState(profile.name || 'Ilyas');
@@ -81,11 +94,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [temporaryChat, setTemporaryChat] = useState<boolean>(profile.temporaryChat ?? false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
 
-  // Tool permissions toggles
-  const [toolSearch, setToolSearch] = useState(true);
-  const [toolNotes, setToolNotes] = useState(true);
-  const [toolEmail, setToolEmail] = useState(true);
-  const [toolCalc, setToolCalc] = useState(true);
+  // Tool permissions toggles (persisted)
+  const [toolPermissions, setToolPermissions] = useState<{ search: boolean; notes: boolean; email: boolean; calc: boolean }>(() => {
+    try {
+      const saved = localStorage.getItem('urfi_tool_permissions');
+      if (saved) return { search: true, notes: true, email: true, calc: true, ...JSON.parse(saved) };
+    } catch (_) {}
+    return { search: true, notes: true, email: true, calc: true };
+  });
+  const toolSearch = toolPermissions.search;
+  const toolNotes = toolPermissions.notes;
+  const toolEmail = toolPermissions.email;
+  const toolCalc = toolPermissions.calc;
+  const setToolSearch = (v: boolean) => setToolPermissions(p => ({ ...p, search: v }));
+  const setToolNotes = (v: boolean) => setToolPermissions(p => ({ ...p, notes: v }));
+  const setToolEmail = (v: boolean) => setToolPermissions(p => ({ ...p, email: v }));
+  const setToolCalc = (v: boolean) => setToolPermissions(p => ({ ...p, calc: v }));
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -122,6 +146,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     };
 
     setMemoryEnabled(memoryActive);
+    try {
+      localStorage.setItem('urfi_tool_permissions', JSON.stringify(toolPermissions));
+    } catch (_) {}
     ttsEngine.setVoice(voice);
     ttsEngine.setSpeechRate(speechRate);
     ttsEngine.setVoicePitch(voicePitch);
@@ -135,27 +162,37 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   return (
     <div className="min-h-screen flex flex-col max-w-3xl mx-auto w-full pb-28 pt-3 px-4 sm:px-6 relative select-none">
       {/* Top Header */}
-      <header className="flex items-center justify-between py-2 px-4 rounded-2xl bg-[#0B1020]/70 backdrop-blur-xl border border-[#00BFFF]/20 shadow-lg mb-6">
+      <header className="flex items-center justify-between py-2.5 px-4 rounded-2xl bg-[#041a12]/90 backdrop-blur-xl border border-[#d4af37]/30 shadow-[0_4px_20px_rgba(0,0,0,0.5)] mb-6">
         <div className="flex items-center gap-2.5">
+          {onBackToHome && (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="p-2 rounded-xl bg-[#020c08] hover:bg-[#062c1f] border border-[#d4af37]/35 text-[#ffd700] hover:text-white transition-all cursor-pointer mr-1 active:scale-95 shadow-sm"
+              title="Home par wapis jayein"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
           <Logo size={32} />
           <div>
             <div className="flex items-center gap-1.5">
               <h1 className="text-sm sm:text-base font-bold text-white tracking-wider font-sans">
-                SYSTEM <span className="text-[#00E5FF]">SETTINGS</span>
+                URFI ILYAS <span className="text-[#ffd700]">SETTINGS</span>
               </h1>
-              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold bg-[#00BFFF]/15 text-[#00E5FF] border border-[#00BFFF]/30">
+              <span className="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold bg-[#d4af37]/15 text-[#ffd700] border border-[#d4af37]/35">
                 PRO AGENT
               </span>
             </div>
-            <p className="text-[9px] text-[#9AA4B2] font-mono">
-              Appearance • Assistant • Voice • Agent • Privacy
+            <p className="text-[9px] text-[#ffd700]/70 font-mono">
+              Voice • Speech Speed • Mic • Languages • Agent • Privacy
             </p>
           </div>
         </div>
 
         <button
           onClick={() => handleSave()}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-tr from-[#00BFFF] to-[#00E5FF] text-slate-950 font-bold text-xs shadow-[0_0_15px_rgba(0,191,255,0.4)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-tr from-[#d4af37] to-[#ffd700] text-slate-950 font-bold text-xs shadow-[0_0_15px_rgba(212,175,55,0.4)] hover:scale-105 active:scale-95 transition-all cursor-pointer"
         >
           {savedSuccess ? <Check className="w-3.5 h-3.5 text-emerald-950" /> : <Save className="w-3.5 h-3.5" />}
           <span>{savedSuccess ? 'Saved!' : 'Save'}</span>
@@ -397,6 +434,45 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <span className={`w-4 h-4 rounded-full bg-slate-950 absolute top-1 transition-transform ${autoSpeak ? 'left-6' : 'left-1'}`} />
             </button>
           </div>
+
+          <div className="pt-2 border-t border-white/5">
+            <label className="text-[10px] font-mono uppercase text-[#9AA4B2] font-bold block mb-1.5">
+              Voice Synthesis Engine
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'auto', label: 'Auto (Recommended)' },
+                { id: 'gemini', label: 'Gemini AI TTS' },
+                { id: 'browser', label: 'Device Speech' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    const mode = m.id as TTSEngineMode;
+                    setTtsEngineMode(mode);
+                    ttsEngine.setEngineMode(mode);
+                  }}
+                  className={`py-2 px-2.5 rounded-xl text-[11px] font-mono border transition-all cursor-pointer ${
+                    ttsEngineMode === m.id
+                      ? 'bg-[#00BFFF]/20 border-[#00E5FF] text-white'
+                      : 'bg-white/[0.03] border-white/10 text-[#9AA4B2] hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {wakeWordConfig && onChangeWakeWordConfig && (
+            <WakeWordSettingsSection
+              config={wakeWordConfig}
+              onChangeConfig={onChangeWakeWordConfig}
+              isListeningNow={wakeWordStatus === 'listening'}
+              language={language === 'ur' ? 'ur' : 'roman-ur'}
+            />
+          )}
         </section>
 
         {/* 4. AGENT OPERATIONS & PERMISSIONS */}

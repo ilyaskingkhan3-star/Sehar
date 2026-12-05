@@ -15,6 +15,7 @@ export const DEFAULT_WAKE_WORD_CONFIG: WakeWordConfig = {
 };
 
 export const POPULAR_WAKE_WORDS = [
+  { phrase: 'Jarvis', label: 'Jarvis', tag: 'Classic' },
   { phrase: 'Hey Urfi', label: 'Hey Urfi', tag: 'Standard' },
   { phrase: 'Urfi Ilyas', label: 'Urfi Ilyas', tag: 'Full Name' },
   { phrase: 'Suno Urfi', label: 'Suno Urfi', tag: 'Urdu / سنیں' },
@@ -22,6 +23,9 @@ export const POPULAR_WAKE_WORDS = [
   { phrase: 'Urfi', label: 'Urfi', tag: 'Quick' },
   { phrase: 'Hello Urfi', label: 'Hello Urfi', tag: 'Casual' },
 ];
+
+const URFI_PHONETIC_VARIANTS = ['urfi', 'orfi', 'arfi', 'urfee', 'orfee', 'erfi', 'aarfi', 'orphi', 'urphi'];
+const JARVIS_PHONETIC_VARIANTS = ['jarvis', 'jarvas', 'jarvish', 'jarves', 'javis', 'jervis', 'garvis'];
 
 /**
  * Check if the browser environment supports local SpeechRecognition
@@ -109,29 +113,37 @@ export function matchesWakeWord(
     return normTrans === normTarget;
   }
 
-  // 2. Standard substring match
-  if (normTrans.includes(normTarget)) {
+  // 2. Standard substring match (word boundary aware for short single words)
+  const targetWords = normTarget.split(' ');
+  const transWords = normTrans.split(' ');
+  if (targetWords.length === 1) {
+    if (transWords.includes(normTarget)) return true;
+  } else if (normTrans.includes(normTarget)) {
     return true;
   }
 
+  // Phonetic transliterations for "Jarvis"
+  const isJarvisTarget = targetWords.some((w) => JARVIS_PHONETIC_VARIANTS.includes(w));
+  if (isJarvisTarget) {
+    const prefixWords = targetWords.filter((w) => !JARVIS_PHONETIC_VARIANTS.includes(w));
+    const hasJarvisVariant = transWords.some((tw) => JARVIS_PHONETIC_VARIANTS.includes(tw));
+    if (prefixWords.length === 0) {
+      if (hasJarvisVariant) return true;
+    } else if (prefixWords.every((pw) => normTrans.includes(pw)) && hasJarvisVariant) {
+      return true;
+    }
+  }
+
   // Common phonetic transliterations for "Urfi" in English STT models
-  // e.g. "orfi", "arfi", "orfee", "urfee", "erfi", "aarfi"
-  const targetWords = normTarget.split(' ');
-  const isUrfiTarget = targetWords.some(w => ['urfi', 'orfi', 'urfee'].includes(w));
-  
+  const isUrfiTarget = targetWords.some((w) => ['urfi', 'orfi', 'urfee'].includes(w));
   if (isUrfiTarget) {
-    const phoneticVariants = ['urfi', 'orfi', 'arfi', 'urfee', 'orfee', 'erfi', 'aarfi', 'orphi', 'urphi'];
-    const prefixWords = targetWords.filter(w => !['urfi', 'orfi', 'urfee'].includes(w));
-    
-    // Check if any phonetic variant of Urfi is in the transcript
-    const transWords = normTrans.split(' ');
-    const hasUrfiVariant = transWords.some(tw => phoneticVariants.includes(tw));
+    const prefixWords = targetWords.filter((w) => !['urfi', 'orfi', 'urfee'].includes(w));
+    const hasUrfiVariant = transWords.some((tw) => URFI_PHONETIC_VARIANTS.includes(tw));
 
     if (prefixWords.length === 0) {
       if (hasUrfiVariant) return true;
     } else {
-      // Check if prefix words exist right before or nearby
-      const hasPrefix = prefixWords.every(pw => normTrans.includes(pw));
+      const hasPrefix = prefixWords.every((pw) => normTrans.includes(pw));
       if (hasPrefix && hasUrfiVariant) return true;
     }
   }
@@ -150,12 +162,241 @@ export function matchesWakeWord(
   return false;
 }
 
+/**
+ * Extracts any voice command spoken immediately after the detected wake word
+ * (e.g., "Jarvis open my tasks" -> "open my tasks")
+ */
+export function extractCommandAfterWakeWord(transcript: string, wakeWord: string = 'Jarvis'): string {
+  if (!transcript) return '';
+  const trimmed = transcript.trim();
+  const normTarget = normalizePhrase(wakeWord);
+  const candidates = Array.from(
+    new Set([
+      normTarget,
+      ...(normTarget === 'jarvis' ? JARVIS_PHONETIC_VARIANTS : []),
+      ...(normTarget.includes('urfi') ? URFI_PHONETIC_VARIANTS : []),
+    ])
+  ).filter(Boolean);
+
+  for (const candidate of candidates) {
+    const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const regex = new RegExp(`(?:^|\\b)${escaped}(?:\\b|[,.:;!?\\s]+)(.+)$`, 'i');
+    const match = trimmed.match(regex);
+    if (match && match[1]) {
+      return match[1].trim();
+    }
+  }
+  return '';
+}
+
 export type WakeWordStatus = 'idle' | 'listening' | 'detected' | 'unsupported' | 'error' | 'paused';
+
+export interface WakeWordDetectionPayload {
+  wakeWord: string;
+  transcript: string;
+  command: string;
+}
+
+export interface ListenForWakeWordOptions {
+  language?: string;
+  sensitivity?: 'loose' | 'standard' | 'strict';
+  additionalWakeWords?: string[];
+  cooldownMs?: number;
+  isBusy?: () => boolean;
+  onStatusChange?: (status: WakeWordStatus, message?: string) => void;
+}
+
+export interface WakeWordListenerController {
+  stop: () => void;
+  pause: () => void;
+  resume: () => void;
+  isListening: () => boolean;
+}
+
+/**
+ * Continuously listens via browser SpeechRecognition API for a specific wake word (e.g. "Jarvis").
+ * When detected, invokes `onWakeWordDetected` with the matched wake word, full transcript,
+ * and any trailing spoken command, and returns a controller to pause/resume/stop listening.
+ */
+export function listenForWakeWord(
+  wakeWord: string = 'Jarvis',
+  onWakeWordDetected: (payload: WakeWordDetectionPayload) => void,
+  options: ListenForWakeWordOptions = {}
+): WakeWordListenerController {
+  const {
+    language = 'en-IN',
+    sensitivity = 'standard',
+    additionalWakeWords = [],
+    cooldownMs = 2000,
+    isBusy,
+    onStatusChange,
+  } = options;
+
+  if (!isLocalSpeechRecognitionSupported()) {
+    onStatusChange?.('unsupported', 'Local Speech Recognition is not supported by your browser.');
+    return {
+      stop: () => {},
+      pause: () => {},
+      resume: () => {},
+      isListening: () => false,
+    };
+  }
+
+  const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  const targets = Array.from(
+    new Set([wakeWord, ...additionalWakeWords].map((w) => w.trim()).filter(Boolean))
+  );
+
+  let recognition: any = null;
+  let shouldRun = true;
+  let running = false;
+  let restartTimer: any = null;
+  let consecutiveErrors = 0;
+  let lastTriggerAt = 0;
+
+  const startRecognition = () => {
+    if (!shouldRun || running) return;
+    if (isBusy && isBusy()) {
+      onStatusChange?.('paused', 'Paused during active conversation');
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 3;
+      rec.lang = language === 'ur' ? 'ur-PK' : language === 'en' ? 'en-US' : language;
+
+      rec.onstart = () => {
+        running = true;
+        consecutiveErrors = 0;
+        onStatusChange?.('listening', `Listening for "${wakeWord}"`);
+      };
+
+      rec.onresult = (event: any) => {
+        if (!shouldRun || (isBusy && isBusy())) return;
+        const now = Date.now();
+        if (now - lastTriggerAt < cooldownMs) return;
+
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          const result = event.results[i];
+          const altCount = Math.min(result.length || 1, 3);
+
+          for (let altIdx = 0; altIdx < altCount; altIdx++) {
+            const transcript = result[altIdx]?.transcript || '';
+            if (!transcript) continue;
+
+            const matchedTarget = targets.find((phrase) =>
+              matchesWakeWord(transcript, phrase, sensitivity)
+            );
+
+            if (matchedTarget) {
+              lastTriggerAt = now;
+              const command = extractCommandAfterWakeWord(transcript, matchedTarget);
+              onStatusChange?.('detected', `Wake word "${matchedTarget}" detected!`);
+
+              // Pause immediately so voice command capture can claim the mic cleanly
+              pause();
+              onWakeWordDetected({
+                wakeWord: matchedTarget,
+                transcript,
+                command,
+              });
+              return;
+            }
+          }
+        }
+      };
+
+      rec.onerror = (event: any) => {
+        if (event.error === 'no-speech' || event.error === 'aborted') {
+          return;
+        }
+        consecutiveErrors++;
+        console.warn('WakeWord recognition error:', event.error);
+
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          shouldRun = false;
+          running = false;
+          onStatusChange?.('error', 'Microphone access denied for wake word detection.');
+        } else {
+          onStatusChange?.('error', `Speech error: ${event.error}`);
+        }
+      };
+
+      rec.onend = () => {
+        running = false;
+        if (shouldRun && (!isBusy || !isBusy())) {
+          const delay = Math.min(300 + consecutiveErrors * 400, 3000);
+          clearTimeout(restartTimer);
+          restartTimer = setTimeout(() => {
+            if (shouldRun) startRecognition();
+          }, delay);
+        } else if (!shouldRun) {
+          onStatusChange?.('idle', 'Wake word listener stopped');
+        } else {
+          onStatusChange?.('paused', 'Wake word listener paused');
+        }
+      };
+
+      recognition = rec;
+      rec.start();
+    } catch (err) {
+      running = false;
+      console.warn('WakeWord recognition failed to start:', err);
+      onStatusChange?.('error', 'Could not initialize wake word listener');
+    }
+  };
+
+  const pause = () => {
+    clearTimeout(restartTimer);
+    if (recognition) {
+      try {
+        recognition.onend = null;
+        recognition.stop();
+      } catch (_) {}
+      recognition = null;
+    }
+    running = false;
+    onStatusChange?.('paused', 'Wake word listening paused');
+  };
+
+  const resume = () => {
+    shouldRun = true;
+    if (!running) {
+      startRecognition();
+    }
+  };
+
+  const stop = () => {
+    shouldRun = false;
+    clearTimeout(restartTimer);
+    if (recognition) {
+      try {
+        recognition.onend = null;
+        recognition.abort();
+      } catch (_) {}
+      recognition = null;
+    }
+    running = false;
+    onStatusChange?.('idle', 'Wake word listener stopped');
+  };
+
+  startRecognition();
+
+  return {
+    stop,
+    pause,
+    resume,
+    isListening: () => running,
+  };
+}
 
 export interface WakeWordListenerOptions {
   config: WakeWordConfig;
   language?: string;
-  onWake: (detectedPhrase: string, fullTranscript: string) => void;
+  onWake: (detectedPhrase: string, fullTranscript: string, trailingCommand?: string) => void;
   onStatusChange?: (status: WakeWordStatus, message?: string) => void;
   isBusy?: () => boolean; // returns true if Live session is connected or TTS is active
 }
@@ -164,21 +405,33 @@ export interface WakeWordListenerOptions {
  * Controller class to manage continuous local background wake-word listening
  */
 export class WakeWordManager {
-  private recognition: any = null;
+  private controller: WakeWordListenerController | null = null;
   private isRunning: boolean = false;
   private shouldRun: boolean = false;
   private options: WakeWordListenerOptions;
   private restartTimer: any = null;
-  private consecutiveErrors: number = 0;
 
   constructor(options: WakeWordListenerOptions) {
     this.options = options;
   }
 
   public updateOptions(newOptions: Partial<WakeWordListenerOptions>) {
+    const prevPhrase = this.options.config.phrase;
+    const prevSens = this.options.config.sensitivity;
+    const prevLang = this.options.language;
     this.options = { ...this.options, ...newOptions };
+
     if (!this.options.config.enabled && this.isRunning) {
       this.stop();
+    } else if (
+      this.options.config.enabled &&
+      this.isRunning &&
+      (prevPhrase !== this.options.config.phrase ||
+        prevSens !== this.options.config.sensitivity ||
+        prevLang !== this.options.language)
+    ) {
+      this.stop();
+      this.start();
     } else if (this.options.config.enabled && !this.isRunning) {
       this.start();
     }
@@ -202,106 +455,44 @@ export class WakeWordManager {
   private initAndStart(): void {
     if (this.isRunning) return;
 
-    // Check if assistant is currently busy (e.g., Live session connected)
     if (this.options.isBusy && this.options.isBusy()) {
       this.options.onStatusChange?.('paused', 'Paused during active conversation');
       return;
     }
 
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    const lang = this.options.language === 'ur' ? 'ur-PK' : 'en-IN';
+    const primaryPhrase = this.options.config.phrase || 'Jarvis';
+    const additionalWakeWords = primaryPhrase.toLowerCase() === 'jarvis' ? [] : ['Jarvis'];
 
-    try {
-      this.recognition = new SpeechRec();
-      this.recognition.continuous = true;
-      this.recognition.interimResults = true;
-      this.recognition.maxAlternatives = 3;
-
-      // Set language: 'en-US' or 'en-IN' works best for Roman Urdu phonetics
-      const lang = this.options.language === 'ur' ? 'ur-PK' : 'en-IN';
-      this.recognition.lang = lang;
-
-      this.recognition.onstart = () => {
-        this.isRunning = true;
-        this.consecutiveErrors = 0;
-        this.options.onStatusChange?.('listening', `Listening for "${this.options.config.phrase}"`);
-      };
-
-      this.recognition.onresult = (event: any) => {
-        // If busy speaking or in live call, ignore wake word
-        if (this.options.isBusy && this.options.isBusy()) return;
-
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          const result = event.results[i];
-          const transcript = result[0]?.transcript || '';
-
-          if (matchesWakeWord(transcript, this.options.config.phrase, this.options.config.sensitivity)) {
-            this.options.onStatusChange?.('detected', `Wake word "${this.options.config.phrase}" detected!`);
-
-            if (this.options.config.playChime) {
-              playWakeChime();
-            }
-
-            this.options.onWake(this.options.config.phrase, transcript);
-            
-            // Momentarily pause recognition to let assistant take over
-            this.stopTemporary(2000);
-            return;
-          }
-        }
-      };
-
-      this.recognition.onerror = (event: any) => {
-        if (event.error === 'no-speech' || event.error === 'aborted') {
-          // Normal timeout or silence, no action needed
-          return;
-        }
-
-        this.consecutiveErrors++;
-        console.warn('WakeWord recognition error:', event.error);
-
-        if (event.error === 'not-allowed') {
-          this.shouldRun = false;
-          this.options.onStatusChange?.('error', 'Microphone access denied for wake word detection.');
-        } else {
-          this.options.onStatusChange?.('error', `Speech error: ${event.error}`);
-        }
-      };
-
-      this.recognition.onend = () => {
+    this.isRunning = true;
+    this.controller = listenForWakeWord(
+      primaryPhrase,
+      ({ wakeWord, transcript, command }) => {
         this.isRunning = false;
-        
-        // Auto-restart if we should still be running and not busy
-        if (this.shouldRun && (!this.options.isBusy || !this.options.isBusy())) {
-          const delay = Math.min(300 + this.consecutiveErrors * 400, 3000);
-          clearTimeout(this.restartTimer);
-          this.restartTimer = setTimeout(() => {
-            if (this.shouldRun) {
-              this.initAndStart();
-            }
-          }, delay);
-        } else {
-          this.options.onStatusChange?.('idle', 'Wake word listener idle');
+        if (this.options.config.playChime) {
+          playWakeChime();
         }
-      };
-
-      this.recognition.start();
-    } catch (err) {
-      console.warn('WakeWord recognition failed to start:', err);
-      this.isRunning = false;
-      this.options.onStatusChange?.('error', 'Could not initialize wake word listener');
-    }
+        this.options.onWake(wakeWord, transcript, command);
+      },
+      {
+        language: lang,
+        sensitivity: this.options.config.sensitivity,
+        additionalWakeWords,
+        isBusy: this.options.isBusy,
+        onStatusChange: (status, msg) => {
+          if (status === 'error' || status === 'unsupported' || status === 'idle') {
+            if (status !== 'idle' || !this.shouldRun) {
+              this.isRunning = false;
+            }
+          }
+          this.options.onStatusChange?.(status, msg);
+        },
+      }
+    );
   }
 
   public stopTemporary(durationMs: number = 2000): void {
-    if (this.recognition) {
-      try {
-        this.recognition.stop();
-      } catch (_) {}
-    }
-    this.isRunning = false;
-    clearTimeout(this.restartTimer);
-
+    this.pause();
     if (this.shouldRun) {
       this.restartTimer = setTimeout(() => {
         if (this.shouldRun && (!this.options.isBusy || !this.options.isBusy())) {
@@ -312,13 +503,12 @@ export class WakeWordManager {
   }
 
   public pause(): void {
-    if (this.recognition && this.isRunning) {
-      try {
-        this.recognition.stop();
-      } catch (_) {}
+    clearTimeout(this.restartTimer);
+    if (this.controller) {
+      this.controller.stop();
+      this.controller = null;
     }
     this.isRunning = false;
-    clearTimeout(this.restartTimer);
     this.options.onStatusChange?.('paused', 'Wake word listening paused');
   }
 
@@ -331,13 +521,12 @@ export class WakeWordManager {
   public stop(): void {
     this.shouldRun = false;
     clearTimeout(this.restartTimer);
-    if (this.recognition) {
-      try {
-        this.recognition.abort();
-      } catch (_) {}
-      this.recognition = null;
+    if (this.controller) {
+      this.controller.stop();
+      this.controller = null;
     }
     this.isRunning = false;
     this.options.onStatusChange?.('idle', 'Wake word listener stopped');
   }
 }
+

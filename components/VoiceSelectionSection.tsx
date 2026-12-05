@@ -12,7 +12,6 @@ import { stopSpeaking, getStoredVoicePitch, saveStoredVoicePitch } from '../serv
 interface VoiceSelectionSectionProps {
   selectedVoice: string;
   onSelectVoice: (voiceName: string) => void;
-  apiKey?: string | null;
   onDisconnectLive?: () => void;
   language?: UserLanguage;
   pitch?: number;
@@ -22,7 +21,6 @@ interface VoiceSelectionSectionProps {
 export const VoiceSelectionSection: React.FC<VoiceSelectionSectionProps> = ({
   selectedVoice,
   onSelectVoice,
-  apiKey,
   onDisconnectLive,
   language = 'roman-ur',
   pitch,
@@ -80,7 +78,7 @@ export const VoiceSelectionSection: React.FC<VoiceSelectionSectionProps> = ({
     setIsFetching(true);
     setSyncStatus('Gemini Live API se awaazein fetch ho rahi hain...');
     try {
-      const result = await fetchGeminiLiveVoices(apiKey || undefined);
+      const result = await fetchGeminiLiveVoices();
       setVoices(result.voices);
       setSyncStatus(`30 Live API Awaazein Kamiyabi Se Synchronized!`);
       setTimeout(() => setSyncStatus(null), 4000);

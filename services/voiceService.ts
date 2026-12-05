@@ -365,7 +365,7 @@ export function getStoredVoices(): GeminiVoice[] {
  * Attempts an API discovery call; if online and successful, extracts voices.
  * Always ensures the full verified 30 Live API voices are accessible.
  */
-export async function fetchGeminiLiveVoices(apiKey?: string): Promise<{
+export async function fetchGeminiLiveVoices(_apiKey?: string): Promise<{
   voices: GeminiVoice[];
   source: 'api' | 'live-catalog';
   timestamp: number;
@@ -374,39 +374,31 @@ export async function fetchGeminiLiveVoices(apiKey?: string): Promise<{
   let discoveredVoices: GeminiVoice[] = [];
   let source: 'api' | 'live-catalog' = 'live-catalog';
 
-  if (apiKey) {
-    try {
-      // Query the official Google Text-to-Speech / Gemini Voice Registry
-      const response = await fetch(`https://texttospeech.googleapis.com/v1/voices?key=${encodeURIComponent(apiKey)}`, {
-        method: 'GET',
-        headers: { 'Accept': 'application/json' }
-      });
+  try {
+    const response = await fetch('/api/voices', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    });
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.voices && Array.isArray(data.voices)) {
-          source = 'api';
-          // Filter or cross-correlate with Gemini Live prebuilt voices
-          const apiVoiceNames = new Set<string>();
-          for (const v of data.voices) {
-            if (v.name) apiVoiceNames.add(v.name);
-          }
+    if (response.ok) {
+      const data = await response.json();
+      if (Array.isArray(data.voiceNames) && data.voiceNames.length > 0) {
+        source = 'api';
+        const apiVoiceNames = new Set<string>(data.voiceNames);
 
-          // Mark matching catalog voices as API verified
-          discoveredVoices = GEMINI_LIVE_VOICES_CATALOG.map(catalogVoice => {
-            const hasMatch = Array.from(apiVoiceNames).some(name => 
-              name.toLowerCase().includes(catalogVoice.name.toLowerCase())
-            );
-            return {
-              ...catalogVoice,
-              source: hasMatch ? 'api' : 'live-catalog'
-            };
-          });
-        }
+        discoveredVoices = GEMINI_LIVE_VOICES_CATALOG.map(catalogVoice => {
+          const hasMatch = Array.from(apiVoiceNames).some(name =>
+            name.toLowerCase().includes(catalogVoice.name.toLowerCase())
+          );
+          return {
+            ...catalogVoice,
+            source: hasMatch ? 'api' : 'live-catalog'
+          };
+        });
       }
-    } catch (e) {
-      console.info('Live API voices discovery query returned, using Live catalog:', e);
     }
+  } catch (e) {
+    console.info('Live API voices discovery query returned, using Live catalog:', e);
   }
 
   // Fallback / standard catalog with Live metadata

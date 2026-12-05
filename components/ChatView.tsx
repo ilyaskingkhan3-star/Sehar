@@ -11,22 +11,17 @@ import {
   ExternalLink, 
   Sparkles,
   User,
-  Bot,
-  Type
+  Bot
 } from 'lucide-react';
-import { Message, UserProfile, GroundingSource, ChatScriptMode } from '../types';
+import { Message, UserProfile, GroundingSource } from '../types';
 import { askGemini } from '../services/geminiService';
 import { speakText, stopSpeaking, isSpeaking } from '../services/speechService';
-
-const isUrduScript = (text: string) => /[\u0600-\u06FF]/.test(text);
 
 interface ChatViewProps {
   profile: UserProfile;
   messages: Message[];
   onMessagesChange: (messages: Message[]) => void;
   onNewChat: () => void;
-  chatScriptMode?: ChatScriptMode;
-  onScriptModeChange?: (mode: ChatScriptMode) => void;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -34,8 +29,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   messages,
   onMessagesChange,
   onNewChat,
-  chatScriptMode,
-  onScriptModeChange,
 }) => {
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -44,29 +37,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const [localScriptMode, setLocalScriptMode] = useState<ChatScriptMode>(() => {
-    if (chatScriptMode) return chatScriptMode;
-    if (profile.chatScriptMode) return profile.chatScriptMode;
-    try {
-      const saved = localStorage.getItem('urfi_chat_script_mode');
-      if (saved === 'nastaliq' || saved === 'roman') return saved;
-    } catch (_) {}
-    return 'roman';
-  });
-
-  const activeScript = chatScriptMode || profile.chatScriptMode || localScriptMode;
-
-  const handleToggleScriptMode = () => {
-    const next: ChatScriptMode = activeScript === 'roman' ? 'nastaliq' : 'roman';
-    setLocalScriptMode(next);
-    try {
-      localStorage.setItem('urfi_chat_script_mode', next);
-    } catch (_) {}
-    onScriptModeChange?.(next);
-  };
-
-  const isUrdu = profile.language === 'ur' || activeScript === 'nastaliq';
-  const isRoman = profile.language === 'roman-ur' && activeScript !== 'nastaliq';
+  const isUrdu = profile.language === 'ur';
+  const isRoman = profile.language === 'roman-ur';
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -77,7 +49,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (!textToSend.trim() || isLoading) return;
 
     const userMessage: Message = {
-      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-u`,
+      id: `msg-${Date.now()}`,
       role: 'user',
       text: textToSend.trim(),
       timestamp: Date.now(),
@@ -89,24 +61,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setIsLoading(true);
 
     try {
-      const effectiveProfile: UserProfile = {
-        ...profile,
-        chatScriptMode: activeScript,
-      };
-
       const response = await askGemini({
         prompt: userMessage.text,
         conversationHistory: messages,
-        profile: effectiveProfile,
+        profile,
         useSearch,
       });
 
       const assistantMessage: Message = {
-        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-a`,
+        id: `msg-${Date.now() + 1}`,
         role: 'assistant',
         text: response.text,
         timestamp: Date.now(),
-        script: activeScript,
         sources: response.sources,
       };
 
@@ -120,7 +86,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
     } catch (err: any) {
       const errorMessage: Message = {
-        id: `msg-err-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        id: `msg-err-${Date.now()}`,
         role: 'assistant',
         text: isUrdu
           ? 'معذرت، رابطہ قائم کرنے میں دشواری پیش آئی ہے۔ براہ کرم انٹرنیٹ یا API Key چیک کیجیے۔'
@@ -128,7 +94,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ? 'Maazrat, rabta qaaim karne mein masla hua hai. Barah-e-karam dobara koshish karein.'
           : 'Sorry, could not connect to Gemini service. Please verify your connection or try again.',
         timestamp: Date.now(),
-        script: activeScript,
       };
       onMessagesChange([...newHistory, errorMessage]);
     } finally {
@@ -185,26 +150,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
             }`}
           >
             <Search className="w-3.5 h-3.5" />
-            <span>{isUrdu ? 'گوگل سرچ' : 'Search'}</span>
+            <span>{isUrdu ? 'گوگل سرچ گراؤنڈنگ' : 'Google Search'}</span>
             {useSearch && <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />}
-          </button>
-
-          {/* Toggle Script Mode Button: Roman Urdu vs Native Urdu Script (Nastaliq) */}
-          <button
-            onClick={handleToggleScriptMode}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all text-xs font-medium cursor-pointer active:scale-95 ${
-              activeScript === 'nastaliq'
-                ? 'bg-violet-500/20 border-violet-400 text-violet-200 shadow-[0_0_10px_rgba(168,85,247,0.3)]'
-                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white font-mono'
-            }`}
-            title={activeScript === 'nastaliq' ? 'Active: Native Urdu Script (Nastaliq). Click to switch to Roman Urdu.' : 'Active: Roman Urdu. Click to switch to Nastaliq font.'}
-          >
-            <span className={activeScript === 'nastaliq' ? 'font-nastaliq font-bold text-xs' : 'font-mono font-bold text-xs'}>
-              {activeScript === 'nastaliq' ? 'ن' : 'Aa'}
-            </span>
-            <span className={activeScript === 'nastaliq' ? 'font-nastaliq text-[11px]' : 'font-mono text-[11px]'}>
-              {activeScript === 'nastaliq' ? 'نستعلیق رسم الخط' : 'Roman Urdu'}
-            </span>
           </button>
         </div>
 
@@ -264,12 +211,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           </div>
         ) : (
-          messages.map((msg, index) => {
+          messages.map((msg) => {
             const isUser = msg.role === 'user';
-            const isMsgUrdu = isUrduScript(msg.text) || msg.script === 'nastaliq' || (!isUser && activeScript === 'nastaliq');
             return (
               <div
-                key={msg.id ? `${msg.id}-${index}` : `chat-view-${index}`}
+                key={msg.id}
                 className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
               >
                 {!isUser && (
@@ -279,32 +225,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
 
                 <div
-                  dir={isMsgUrdu ? 'rtl' : 'ltr'}
-                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-4 space-y-2 leading-relaxed transition-all ${
-                    isMsgUrdu ? 'urdu-bubble-nastaliq text-base leading-[2.2]' : 'roman-bubble-script text-sm'
-                  } ${
+                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-4 space-y-2 text-sm leading-relaxed ${
                     isUser
                       ? 'bg-[var(--theme-primary)] text-slate-950 rounded-tr-none font-medium'
                       : 'glass-panel border border-[var(--theme-border)] text-slate-100 rounded-tl-none'
                   }`}
                 >
-                  {/* Badge indicating script for assistant responses */}
-                  {!isUser && (
-                    <div className="flex items-center justify-between pb-1 border-b border-white/10 text-[10px]" dir="ltr">
-                      <span className="text-slate-400 font-semibold tracking-wide flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-[var(--theme-primary)]" />
-                        <span>URFI</span>
-                      </span>
-                      <span className={`px-1.5 py-0.5 rounded text-[9px] border font-bold ${
-                        isMsgUrdu 
-                          ? 'bg-violet-500/20 text-violet-300 border-violet-500/35 font-nastaliq leading-none' 
-                          : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20 font-mono'
-                      }`}>
-                        {isMsgUrdu ? 'نستعلیق رسم الخط' : 'Roman Urdu'}
-                      </span>
-                    </div>
-                  )}
-
                   <p className="whitespace-pre-wrap">{msg.text}</p>
 
                   {/* Sources if present */}
@@ -394,19 +320,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }
             }}
             placeholder={
-              activeScript === 'nastaliq'
-                ? 'اپنا سوال یا پیغام لکھیے (اردو رسم الخط یا رومن)...'
-                : isUrdu
+              isUrdu
                 ? 'اپنا سوال یا پیغام لکھیے (اردو، رومن یا انگلش)...'
                 : isRoman
                 ? 'Apna sawal ya message likhein...'
                 : 'Type your message or question...'
             }
             rows={1}
-            className={`flex-1 bg-transparent px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none resize-none tracking-wide ${
-              isUrduScript(input) ? 'font-nastaliq text-right text-base leading-relaxed' : 'font-sans'
-            }`}
-            dir={isUrduScript(input) ? 'rtl' : 'ltr'}
+            className="flex-1 bg-transparent px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none resize-none font-sans"
           />
 
           <button

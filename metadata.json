@@ -1,10 +1,10 @@
 {
-  "name": "Urfi Voice Assistant",
+  "name": "Remix: Remix: Urfi Voice Assistant",
   "description": "A futuristic, female voice assistant named Urfi, powered by Gemini Live API. Supports Urdu and English, featuring a neural-style UI, real-time conversation, and advanced media analysis.",
   "requestFramePermissions": [
     "microphone",
     "camera",
-    "geolocation"
+    "display"
   ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

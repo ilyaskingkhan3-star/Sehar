@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   CheckSquare, 
   Square, 
@@ -16,15 +16,35 @@ import {
   Download,
   FileCode,
   FileText,
-  Copy
+  Copy,
+  AlarmClock,
+  Bell,
+  BellOff,
+  Volume2,
+  RotateCcw,
+  Clock
 } from 'lucide-react';
-import { Task, TaskCategory, UserProfile } from '../types';
+import { Task, TaskCategory, UserProfile, Alarm } from '../types';
 import { generateBackupJson, generateBackupPlainText, downloadFile } from '../services/backupService';
+import {
+  createAlarmFromTime,
+  createAlarmFromRelativeMinutes,
+  formatAlarmTime12h,
+  formatAlarmDateLabel,
+  formatTimeRemaining,
+  playAlarmChimeOnce,
+  requestAlarmNotificationPermission,
+  toLocalDateString,
+  toTime24String,
+} from '../services/alarmService';
 
 interface TasksViewProps {
   profile?: UserProfile;
   tasks: Task[];
   onTasksChange: (tasks: Task[]) => void;
+  alarms?: Alarm[];
+  onAlarmsChange?: (alarms: Alarm[]) => void;
+  initialTab?: 'tasks' | 'alarms';
   onClose?: () => void;
 }
 
@@ -78,8 +98,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
   profile,
   tasks,
   onTasksChange,
+  alarms = [],
+  onAlarmsChange,
+  initialTab = 'tasks',
   onClose
 }) => {
+  const [activeTab, setActiveTab] = useState<'tasks' | 'alarms'>(initialTab);
   const [newTitle, setNewTitle] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<TaskCategory>('Work');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high'>('medium');
@@ -89,8 +113,126 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
 
+  // Alarm form & state
+  const [alarmTime, setAlarmTime] = useState(() => {
+    const d = new Date(Date.now() + 10 * 60 * 1000);
+    return toTime24String(d);
+  });
+  const [alarmDate, setAlarmDate] = useState(() => toLocalDateString(new Date()));
+  const [alarmLabel, setAlarmLabel] = useState('');
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'alarms') return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeTab]);
+
   const isUrdu = profile?.language === 'ur';
   const isRoman = profile?.language === 'roman-ur';
+
+  const upcomingAlarmsCount = useMemo(
+    () => alarms.filter((a) => a.enabled && !a.triggered).length,
+    [alarms]
+  );
+
+  const sortedAlarms = useMemo(() => {
+    return [...alarms].sort((a, b) => {
+      const aActive = a.enabled && !a.triggered ? 0 : 1;
+      const bActive = b.enabled && !b.triggered ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return a.triggerAt - b.triggerAt;
+    });
+  }, [alarms]);
+
+  const handleRequestNotif = async () => {
+    const perm = await requestAlarmNotificationPermission();
+    setNotifPermission(perm);
+  };
+
+  const handleAddAlarm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAlarmsChange || !alarmTime) return;
+    const now = new Date();
+    // If user kept today's date and chose a time that already passed today, auto-schedule for tomorrow
+    let effectiveDate = alarmDate;
+    if (effectiveDate === toLocalDateString(now)) {
+      const [h, m] = alarmTime.split(':').map(Number);
+      const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h || 0, m || 0, 0, 0);
+      if (candidate.getTime() <= now.getTime()) {
+        const tmr = new Date(now);
+        tmr.setDate(tmr.getDate() + 1);
+        effectiveDate = toLocalDateString(tmr);
+      }
+    }
+    const created = createAlarmFromTime(alarmTime, effectiveDate, alarmLabel.trim() || 'Alarm', now);
+    onAlarmsChange([created, ...alarms]);
+    setAlarmLabel('');
+    requestAlarmNotificationPermission().then(setNotifPermission).catch(() => {});
+  };
+
+  const handleQuickPresetAlarm = (minutes: number) => {
+    if (!onAlarmsChange) return;
+    const label = alarmLabel.trim() || `${minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`} Timer Alarm`;
+    const created = createAlarmFromRelativeMinutes(minutes, label);
+    onAlarmsChange([created, ...alarms]);
+    setAlarmLabel('');
+    requestAlarmNotificationPermission().then(setNotifPermission).catch(() => {});
+  };
+
+  const handleToggleAlarm = (id: string) => {
+    if (!onAlarmsChange) return;
+    const now = new Date();
+    onAlarmsChange(
+      alarms.map((a) => {
+        if (a.id !== id) return a;
+        const nextEnabled = !a.enabled;
+        if (nextEnabled) {
+          // Ensure triggerAt is in the future when re-enabling
+          const refreshed = createAlarmFromTime(a.time, undefined, a.label, now);
+          return {
+            ...a,
+            enabled: true,
+            triggered: false,
+            date: refreshed.date,
+            triggerAt: refreshed.triggerAt,
+          };
+        }
+        return { ...a, enabled: false };
+      })
+    );
+  };
+
+  const handleDeleteAlarm = (id: string) => {
+    if (!onAlarmsChange) return;
+    onAlarmsChange(alarms.filter((a) => a.id !== id));
+  };
+
+  const handleRearmAlarm = (id: string) => {
+    if (!onAlarmsChange) return;
+    const now = new Date();
+    onAlarmsChange(
+      alarms.map((a) => {
+        if (a.id !== id) return a;
+        const refreshed = createAlarmFromTime(a.time, undefined, a.label, now);
+        return {
+          ...a,
+          enabled: true,
+          triggered: false,
+          date: refreshed.date,
+          triggerAt: refreshed.triggerAt,
+        };
+      })
+    );
+  };
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,6 +304,268 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto px-2 sm:px-4 py-3 space-y-5">
+      {/* Primary View Switcher: Tasks vs Upcoming Alarms */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div
+          role="tablist"
+          aria-label="Tasks and Alarms sections"
+          className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-900/80 border border-white/10"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tasks'}
+            onClick={() => setActiveTab('tasks')}
+            className={`px-4 py-2 rounded-lg text-xs font-mono transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'tasks'
+                ? 'bg-[var(--theme-primary)] text-slate-950 font-bold shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+            <span>{isUrdu ? 'ٹاسکس' : 'Tasks'}</span>
+            <span className="opacity-75 tabular-nums">({tasks.filter((t) => !t.completed).length})</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'alarms'}
+            onClick={() => setActiveTab('alarms')}
+            className={`px-4 py-2 rounded-lg text-xs font-mono transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'alarms'
+                ? 'bg-[var(--theme-primary)] text-slate-950 font-bold shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <AlarmClock className="w-3.5 h-3.5 shrink-0" />
+            <span>{isUrdu ? 'الارمز' : 'Alarms'}</span>
+            <span className="opacity-75 tabular-nums">({upcomingAlarmsCount})</span>
+          </button>
+        </div>
+
+        {activeTab === 'alarms' && (
+          <button
+            type="button"
+            onClick={() => playAlarmChimeOnce()}
+            className="px-3 py-1.5 rounded-lg text-xs font-mono border border-white/10 hover:border-[var(--theme-border)] bg-slate-900/60 text-slate-300 hover:text-[var(--theme-primary)] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>Test Chime</span>
+          </button>
+        )}
+      </div>
+
+      {activeTab === 'alarms' ? (
+        <div className="space-y-5">
+          {/* Notification Permission Banner */}
+          {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5 text-amber-200">
+                <Bell className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  {notifPermission === 'denied'
+                    ? 'Browser notifications are blocked. In-app alarm alerts & sound chimes will still ring while Urfi is open.'
+                    : 'Enable browser notifications to receive local system alerts alongside Urfi’s in-app alarm chime.'}
+                </span>
+              </div>
+              {notifPermission === 'default' && (
+                <button
+                  type="button"
+                  onClick={handleRequestNotif}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  Enable Alerts
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Add Alarm Form */}
+          <form onSubmit={handleAddAlarm} className="glass-panel p-4 rounded-2xl border border-[var(--theme-border-subtle)] shadow-lg space-y-3.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-xs font-mono uppercase tracking-wider text-[var(--theme-primary)] font-bold flex items-center gap-2">
+                <AlarmClock className="w-4 h-4" />
+                <span>{isUrdu ? 'نیا الارم سیٹ کریں' : 'Schedule Local Alarm'}</span>
+              </h3>
+              <span className="text-[11px] text-slate-400 font-mono">
+                Voice / Chat: &ldquo;Set an alarm for 7:30 AM&rdquo;
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-3 flex items-center gap-2 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2 focus-within:border-[var(--theme-primary)]">
+                <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  type="time"
+                  value={alarmTime}
+                  onChange={(e) => setAlarmTime(e.target.value)}
+                  required
+                  aria-label="Alarm time"
+                  className="bg-transparent text-sm font-mono tabular-nums text-white outline-none w-full"
+                />
+              </div>
+
+              <div className="sm:col-span-3 flex items-center gap-2 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-2 focus-within:border-[var(--theme-primary)]">
+                <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  type="date"
+                  value={alarmDate}
+                  onChange={(e) => setAlarmDate(e.target.value)}
+                  aria-label="Alarm date"
+                  className="bg-transparent text-xs font-mono tabular-nums text-white outline-none w-full"
+                />
+              </div>
+
+              <input
+                type="text"
+                value={alarmLabel}
+                onChange={(e) => setAlarmLabel(e.target.value)}
+                placeholder="Label (e.g. Wake up, Medicine)"
+                aria-label="Alarm label"
+                className="sm:col-span-4 bg-slate-950/60 border border-white/10 rounded-xl px-3.5 py-2 text-sm font-mono text-white placeholder:text-slate-500 outline-none focus:border-[var(--theme-primary)]"
+              />
+
+              <button
+                type="submit"
+                disabled={!alarmTime}
+                className="sm:col-span-2 flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs text-slate-950 transition-all active:scale-95 shadow-lg cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--theme-primary)',
+                  boxShadow: '0 0 15px var(--theme-glow)',
+                }}
+              >
+                <Plus className="w-4 h-4" />
+                <span>Set</span>
+              </button>
+            </div>
+
+            {/* Quick Duration Presets */}
+            <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-white/5">
+              <span className="text-[11px] font-mono text-slate-400">Quick presets:</span>
+              {[
+                { label: '+1m', mins: 1 },
+                { label: '+5m', mins: 5 },
+                { label: '+15m', mins: 15 },
+                { label: '+30m', mins: 30 },
+                { label: '+1h', mins: 60 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => handleQuickPresetAlarm(preset.mins)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-white/10 hover:border-[var(--theme-border)] text-xs font-mono tabular-nums text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </form>
+
+          {/* Upcoming Alarms List */}
+          <div className="space-y-2.5">
+            {sortedAlarms.map((alarm) => {
+              const isUpcoming = alarm.enabled && !alarm.triggered;
+              const time12h = formatAlarmTime12h(alarm.time);
+              const dateLabel = formatAlarmDateLabel(alarm.date, new Date(nowMs));
+              const countdown = isUpcoming
+                ? formatTimeRemaining(alarm.triggerAt, nowMs)
+                : alarm.triggered
+                ? 'Triggered'
+                : 'Paused';
+
+              return (
+                <div
+                  key={alarm.id}
+                  className={`p-4 rounded-2xl glass-panel border transition-all flex items-center justify-between gap-4 ${
+                    isUpcoming
+                      ? 'border-[var(--theme-border-subtle)] hover:border-[var(--theme-border)] bg-slate-950/45'
+                      : 'opacity-65 border-white/5 bg-slate-950/25'
+                  }`}
+                >
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    <div
+                      className={`p-2.5 rounded-xl border shrink-0 ${
+                        isUpcoming
+                          ? 'bg-[var(--theme-primary)]/15 border-[var(--theme-primary)]/35 text-[var(--theme-primary)]'
+                          : 'bg-slate-900/60 border-white/10 text-slate-500'
+                      }`}
+                    >
+                      {isUpcoming ? <Bell className="w-5 h-5" /> : <BellOff className="w-5 h-5" />}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-white tracking-tight">
+                          {time12h}
+                        </span>
+                        <span className="text-xs font-mono text-slate-400">
+                          {dateLabel} · <span className={isUpcoming ? 'text-[var(--theme-primary)] font-semibold tabular-nums' : 'text-slate-500'}>{countdown}</span>
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 truncate">{alarm.label || 'Alarm'}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {alarm.triggered && (
+                      <button
+                        type="button"
+                        onClick={() => handleRearmAlarm(alarm.id)}
+                        className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        title="Schedule again for next occurrence"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={alarm.enabled && !alarm.triggered}
+                      aria-label={`Toggle alarm for ${time12h}`}
+                      onClick={() => handleToggleAlarm(alarm.id)}
+                      className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+                        isUpcoming ? 'bg-[var(--theme-primary)]' : 'bg-slate-800 border border-white/10'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                          isUpcoming ? 'translate-x-5 left-0.5' : 'translate-x-0 left-0.5'
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAlarm(alarm.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-400 transition-colors rounded-lg hover:bg-rose-500/10 cursor-pointer"
+                      title="Delete Alarm"
+                      aria-label={`Delete alarm for ${time12h}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {sortedAlarms.length === 0 && (
+              <div className="p-12 text-center text-slate-400 glass-panel rounded-3xl border border-[var(--theme-border-subtle)] space-y-3">
+                <AlarmClock className="w-10 h-10 mx-auto text-slate-500 opacity-60" />
+                <div className="space-y-1">
+                  <p className="text-sm text-slate-200 font-medium">No upcoming alarms scheduled.</p>
+                  <p className="text-xs text-slate-400 font-mono">
+                    Add an alarm above or say &ldquo;Set an alarm for 7:30 AM&rdquo; to Urfi.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Header & Stats Overview */}
       <div className="p-4 sm:p-5 rounded-3xl glass-panel border border-[var(--theme-border)] shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
@@ -593,6 +997,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

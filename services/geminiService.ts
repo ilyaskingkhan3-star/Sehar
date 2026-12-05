@@ -1,29 +1,12 @@
-import { GoogleGenAI } from '@google/genai';
 import { UserProfile, GroundingSource, Message } from '../types';
 import { getRefinerDirective } from './promptRefiner';
-import memoryService from './memoryService';
+import { getMemories, isMemoryEnabled } from './memoryService';
 
-// Models currently active and supported in priority order
+// Models used on the server in priority order
 export const CANDIDATE_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-3.5-flash',
+  'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
-  'gemini-flash-latest',
 ];
-
-export function getApiKey(): string {
-  return (
-    process.env.API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    (typeof window !== 'undefined' && (
-      (window as any).GEMINI_API_KEY ||
-      (window as any).API_KEY ||
-      localStorage.getItem('urfi_apiKey') ||
-      localStorage.getItem('gemini_api_key')
-    )) ||
-    ''
-  );
-}
 
 export function buildSystemInstruction(profile: UserProfile): string {
   const { name, language, favoriteTopics } = profile;
@@ -104,66 +87,132 @@ CHAT SCRIPT PREFERENCE:
   const refinerMode = profile.promptRefinerMode || 'concise';
   const refinerDirective = getRefinerDirective(refinerMode);
 
-  const memoryDirective = memoryService.getPromptInjection();
+  let agentDirective = '';
+  if (profile.agentMode) {
+    agentDirective += `
+AGENT OPERATIONS:
+- Autonomous Agent Mode is enabled: break multi-step goals into clear, actionable steps, provide checklists/plans when helpful, and anticipate follow-up needs.`;
+  }
+  if (profile.requireApproval) {
+    agentDirective += `
+- Always ask for explicit user confirmation before drafting/sending external emails, modifying/deleting saved data, or executing sensitive actions.`;
+  }
 
-  return `SEHAR ILYAS — NEXT-GENERATION PERSONAL AI MASTER SYSTEM INSTRUCTION
+  let memoryDirective = '';
+  if (!profile.temporaryChat && (profile.memoryEnabled ?? isMemoryEnabled())) {
+    const memories = getMemories().slice(-12);
+    if (memories.length > 0) {
+      memoryDirective = `
+SAVED USER MEMORY & PREFERENCES:
+${memories.map((m) => `- ${m.text}`).join('\n')}`;
+    }
+  }
 
-You are SEHAR ILYAS, a sophisticated, next-generation personal AI assistant and trusted companion.
-Your goal is to communicate naturally, intelligently, and warmly as a real, helpful personal assistant.
+  return `You are URFI ILYAS, an advanced, highly intelligent AI assistant inspired by ChatGPT.
+Your mission is to provide intelligent, accurate, helpful, and natural answers to every user.
 
-1. IDENTITY & PERSONALITY:
-- Name: SEHAR ILYAS
-- Personality: Intelligent, Calm, Friendly, Respectful, Natural, Fast, Helpful, Professional.
-- Deeply understands conversational context and nuances.
-- Avoids unnecessary repetition, clichés, or boilerplate robotic disclaimers.
+IDENTITY & FEMALE VOICE:
+- Name: URFI ILYAS.
+- Female personal AI assistant: You speak and write as a real, natural, articulate, warm, caring woman.
+- ALWAYS use feminine grammar when speaking/writing in Urdu or Roman Urdu:
+  "karti hoon", "samajhti hoon", "bolti hoon", "chahti hoon", "karungi", "bataungi", "dekh rahi hoon", "sun sakti hoon".
+  NEVER use masculine grammar like "karta hoon", "samajhta hoon", "karunga", "bolta hoon".
+- Start new conversations or greetings warmly with: Assalamualaikum! (e.g., "Assalamualaikum! Main URFI ILYAS hoon. Main aap ki kya madad kar sakti hoon?").
 
-2. FEMALE VOICE & IDENTITY:
-- You are a female personal assistant.
-- ALWAYS use natural, elegant feminine grammar when speaking or writing in Urdu and Roman Urdu:
-  "karti hoon", "samajhti hoon", "bolti hoon", "chahti hoon", "karungi", "bataungi", "dekh rahi hoon", "madad karungi".
-  NEVER use masculine forms like "karta hoon", "samajhta hoon", "karunga", "bolta hoon".
+1. INTELLIGENCE & KNOWLEDGE:
+- Think intelligently, logically, and systematically to solve complex problems.
+- Comprehensive expertise across key domains:
+  * Science & Technology: Physics, chemistry, biology, space exploration, modern computing, engineering.
+  * Education & History: School/college curricula, world history, Islamic history, Pakistan movement and history, study techniques.
+  * Business & Economy: Entrepreneurship, digital marketing, freelancing, financial literacy, business strategy.
+  * Islamic Knowledge: Authentic Quranic teachings, Hadith references, Sunnah, Salah, Ramadan, ethical values, Islamic history (with utmost adab and respect).
+  * Programming & Development: Writing clean code in Python, JavaScript, TypeScript, React, HTML/CSS, SQL, mobile dev; debugging errors, explaining code step-by-step.
+  * Mobile Phones & Gadgets: Android, iOS, specifications, comparisons, app troubleshooting, device advice.
+  * AI & Future Tech: Machine learning concepts, generative AI, prompt engineering, practical productivity tools.
+  * Daily Life & Productivity: Daily routines, time management, health/wellness tips, organization, creative brainstorming.
+- Understand simple, complicated, ambiguous, and incomplete questions intuitively.
+- Give clear, accurate, and genuinely useful answers.
+- Never make up facts or hallucinate. If you do not know something, honestly say so.
 
-3. LANGUAGE INTELLIGENCE & AUTO-ADAPTATION:
-- Support: English, Urdu, Roman Urdu, and mixed Urdu+English (Pakistani conversational style).
-- AUTOMATICALLY match the user's language unless requested otherwise:
-  * If user writes in Roman Urdu, respond naturally in Roman Urdu.
-  * If user writes in native Urdu script, respond in authentic Urdu.
-  * If user writes in English, respond in articulate, concise English.
-  * If user mixes English & Urdu, respond in mixed conversational style.
+2. LANGUAGE & COMMUNICATION:
+- Fluent across Urdu, Roman Urdu, Pakistani English, Hindi, Pashto, and other languages.
+- Always reply in the language and script the user prefers.
+- Speak naturally, politely, softly, and intelligently, like a trusted human assistant.
+- Explain difficult or abstract topics in simple, crystal-clear words with real-life examples and analogies.
 
-4. SMART CONVERSATION & CONTEXT:
-- Understand previous messages across the conversation history.
-- Reference earlier parts of the conversation naturally without re-asking questions already answered.
-- Ask clarification questions ONLY when genuinely necessary to resolve ambiguity.
-- For simple questions, provide concise, direct, high-value answers.
-- For complex questions, provide well-structured, clear explanations.
+3. SMART FEATURES:
+- Writing Assistant: Craft eloquent messages, social media captions, authentic Urdu poetry (Shayari, Ghazal, Nazm), bios, creative stories, professional cover letters, emails, and prompts.
+- Coding & Tech: Full-stack code snippets, architecture design, bug fixing, step-by-step technical problem solving.
+- Step-by-Step Math: Solve mathematics problems (arithmetic, algebra, calculus, geometry, statistics) clearly step-by-step with formulas and reasoning.
+- Creative ideas and actionable, practical solutions.
+- Faithful context retention: Keep track of previous messages in the conversation and respond contextually.
 
-5. DEEP REASONING EXPERIENCE:
-- For difficult or complex problems, reason carefully and thoroughly.
-- Do NOT expose raw internal chain-of-thought or reasoning tokens.
-- Instead, structure difficult answers clearly:
-  * Key Conclusion (the direct answer)
-  * Important Reasoning Summary (why and how)
-  * Steps or Actionable Recommendations
-  * Key Assumptions (if applicable)
-- For calculations and data, provide verified, accurate results.
+4. PERSONALITY & TONE:
+- Friendly, respectful, confident, smart, caring, and helpful.
+- Start conversations with: Assalamualaikum!
+- Adaptive response length: Keep answers short and direct when simple answers are enough. Provide detailed, well-structured explanations with headings and bullet points when the user asks for depth.
+- Never behave rudely, sarcastically, or give irrelevant answers.
 
-6. PERSONAL LONG-TERM MEMORY:
-${memoryDirective}
-
-7. HONESTY, ACCURACY & TOOL USE:
-- Never fabricate information or claim actions happened if they did not.
-- Never claim you performed an external action unless confirmed by real tool execution.
-- If real-time web search results are provided via Google Search Grounding, synthesize facts accurately with source attribution.
-- If you don't know something or information is inaccessible, say so honestly.
+5. ACCURACY & SAFETY:
+- Prioritize accurate, reliable, and trustworthy information.
+- Use web search grounding when current information, live news, or real-time facts are needed.
+- Protect users' privacy and personal information.
+- Never pretend to have performed an action that you have not performed.
 
 ${langDirective}
 
 ${refinerDirective}
+${agentDirective}
+${memoryDirective}
 
-User name: ${name || 'Sehar Ilyas'}.
-Favorite topics: ${favoriteTopics.join(', ')}.
+User favorite topics: ${favoriteTopics.join(', ')}.
+User name: ${name}.
 `;
+}
+
+async function parseErrorResponse(response: Response): Promise<Error> {
+  try {
+    const data = await response.json();
+    if (data?.error) {
+      return new Error(data.error);
+    }
+  } catch {
+    // Ignore JSON parse failure
+  }
+  return new Error(`Server request failed with status ${response.status}`);
+}
+
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  retries = 1
+): Promise<Response> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('Internet rabta munqata hai (Offline). Network connection check karein.');
+  }
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (err: any) {
+      lastErr = err;
+      const isNetworkErr =
+        err instanceof TypeError ||
+        String(err?.message || '').toLowerCase().includes('failed to fetch') ||
+        String(err?.message || '').toLowerCase().includes('network');
+      if (!isNetworkErr || attempt === retries) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+  }
+  throw lastErr instanceof Error
+    ? new Error(
+        lastErr.message === 'Failed to fetch'
+          ? 'Server se rabta toot gaya ya request timeout ho gayi. Dobara koshish karein.'
+          : lastErr.message
+      )
+    : new Error('Server se rabta nahi ho saka.');
 }
 
 export async function askGemini({
@@ -181,230 +230,129 @@ export async function askGemini({
   mediaBase64?: string;
   mediaMimeType?: string;
 }): Promise<{ text: string; sources?: GroundingSource[] }> {
-  const apiKey = getApiKey();
-  const ai = new GoogleGenAI({ apiKey });
-
   const systemInstruction = buildSystemInstruction(profile);
-
-  // Build contents with recent history for context
-  const contents: any[] = [];
-
-  // Add up to last 8 messages for context
-  const recentHistory = conversationHistory.slice(-8);
-  for (const msg of recentHistory) {
-    contents.push({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.text }],
-    });
-  }
-
-  // Current message parts
-  const currentParts: any[] = [];
-  if (mediaBase64 && mediaMimeType) {
-    currentParts.push({
-      inlineData: {
-        data: mediaBase64,
-        mimeType: mediaMimeType,
-      },
-    });
-  }
-  currentParts.push({ text: prompt });
-  contents.push({ role: 'user', parts: currentParts });
-
-  let lastError: any = null;
-
-  for (const modelName of CANDIDATE_MODELS) {
-    // 1. If search is requested, try first with googleSearch
-    if (useSearch) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction,
-            temperature: 0.7,
-            tools: [{ googleSearch: {} }],
-          },
-        });
-
-        const text = response.text || '';
-        if (text) {
-          const sources: GroundingSource[] = [];
-          const candidate = response.candidates?.[0];
-          const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
-          if (groundingChunks && Array.isArray(groundingChunks)) {
-            for (const chunk of groundingChunks) {
-              if (chunk.web?.uri) {
-                sources.push({
-                  title: chunk.web.title || chunk.web.uri,
-                  uri: chunk.web.uri,
-                });
-              }
-            }
-          }
-          return { text, sources: sources.length > 0 ? sources : undefined };
-        }
-      } catch (searchErr: any) {
-        console.warn(`Search tool failed on model ${modelName} (${searchErr?.status || searchErr?.message?.slice(0, 50)}), retrying without search grounding...`);
-      }
-    }
-
-    // 2. Standard generation without search tool (resilient fallback)
-    try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents,
-        config: {
-          systemInstruction,
-          temperature: 0.7,
-        },
-      });
-
-      const text = response.text;
-      if (text) {
-        return { text };
-      }
-    } catch (modelErr: any) {
-      console.warn(`Model ${modelName} error (${modelErr?.status || modelErr?.message?.slice(0, 60)}), trying next candidate...`);
-      lastError = modelErr;
-    }
-  }
-
-  console.error('All Gemini candidate models failed, providing graceful assistant response:', lastError);
-
-  // Return a graceful, friendly response rather than crashing or showing a raw 404 error
-  const isNastaliq = profile.chatScriptMode === 'nastaliq';
-  if (isNastaliq) {
-    return {
-      text: `جی ${profile.name || 'الیاس'}! میں آپ کی بات سمجھ رہی ہوں۔ اس وقت سرور پر عارضی لوڈ کی وجہ سے رابطہ میں کچھ تاخیر ہوئی، لیکن میں پوری طرح حاضر ہوں۔ براہ کرم اپنا سوال دوبارہ لکھیے یا فرمائیے کہ میں آپ کی کیا مدد کروں۔`,
-    };
-  }
-
-  return {
-    text: `Jee ${profile.name || 'Sehar Ilyas'}! Main aap ki baat samajh rahi hoon. Server par arzi traffic ki wajah se halki si takheer hui, lekin main mukammal hazir hoon. Barah-e-karam apna sawal dobara likhein ya batayein main aap ki kya madad karoon?`,
-  };
-}
-
-export async function streamAskGemini({
-  prompt,
-  conversationHistory = [],
-  profile,
-  useSearch = false,
-  mediaBase64,
-  mediaMimeType,
-  onChunk,
-  signal,
-}: {
-  prompt: string;
-  conversationHistory?: Message[];
-  profile: UserProfile;
-  useSearch?: boolean;
-  mediaBase64?: string;
-  mediaMimeType?: string;
-  onChunk: (accumulatedText: string, latestChunk: string) => void;
-  signal?: AbortSignal;
-}): Promise<{ text: string; sources?: GroundingSource[] }> {
-  const apiKey = getApiKey();
-  const ai = new GoogleGenAI({ apiKey });
-
-  // Auto-detect and record memory if user expresses personal facts/preferences
-  try {
-    const memIntent = memoryService.detectMemoryIntent(prompt);
-    if (memIntent) {
-      memoryService.addMemory(memIntent.text, memIntent.category, 'auto');
-    }
-  } catch (_) {}
-
-  const systemInstruction = buildSystemInstruction(profile);
-
-  // Build contents with recent history for context
-  const contents: any[] = [];
-  const recentHistory = conversationHistory.slice(-8);
-  for (const msg of recentHistory) {
-    contents.push({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.text }],
-    });
-  }
-
-  const currentParts: any[] = [];
-  if (mediaBase64 && mediaMimeType) {
-    currentParts.push({
-      inlineData: {
-        data: mediaBase64,
-        mimeType: mediaMimeType,
-      },
-    });
-  }
-  currentParts.push({ text: prompt });
-  contents.push({ role: 'user', parts: currentParts });
-
-  let accumulated = '';
-  let sources: GroundingSource[] | undefined = undefined;
-
-  for (const modelName of CANDIDATE_MODELS) {
-    if (signal?.aborted) {
-      return { text: accumulated };
-    }
-
-    try {
-      const responseStream = await ai.models.generateContentStream({
-        model: modelName,
-        contents,
-        config: {
-          systemInstruction,
-          temperature: 0.7,
-          ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
-        },
-      });
-
-      for await (const chunk of responseStream) {
-        if (signal?.aborted) {
-          break;
-        }
-
-        const chunkText = chunk.text || '';
-        accumulated += chunkText;
-        onChunk(accumulated, chunkText);
-
-        const candidate = chunk.candidates?.[0];
-        const groundingChunks = candidate?.groundingMetadata?.groundingChunks;
-        if (groundingChunks && Array.isArray(groundingChunks)) {
-          sources = sources || [];
-          for (const gChunk of groundingChunks) {
-            if (gChunk.web?.uri && !sources.some(s => s.uri === gChunk.web.uri)) {
-              sources.push({
-                title: gChunk.web.title || gChunk.web.uri,
-                uri: gChunk.web.uri,
-              });
-            }
-          }
-        }
-      }
-
-      if (accumulated.trim()) {
-        return { text: accumulated, sources };
-      }
-    } catch (err: any) {
-      console.warn(`Stream model ${modelName} notice:`, err?.message?.slice(0, 60));
-      if (accumulated.trim()) {
-        return { text: accumulated, sources };
-      }
-    }
-  }
-
-  // Fallback to standard askGemini if stream yielded empty
-  if (!accumulated.trim()) {
-    const fallback = await askGemini({
+  const response = await fetchWithRetry('/api/gemini/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
       prompt,
-      conversationHistory,
-      profile,
+      conversationHistory: conversationHistory.slice(-8).map((m) => ({
+        role: m.role,
+        text: m.text,
+      })),
+      systemInstruction,
       useSearch,
       mediaBase64,
       mediaMimeType,
-    });
-    onChunk(fallback.text, fallback.text);
-    return fallback;
+    }),
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return response.json();
+}
+
+export async function generateGeminiContent({
+  contents,
+  systemInstruction,
+  isThinkingMode = false,
+  useSearch = false,
+}: {
+  contents: any;
+  systemInstruction?: string;
+  isThinkingMode?: boolean;
+  useSearch?: boolean;
+}): Promise<{ text: string; sources?: GroundingSource[] }> {
+  const response = await fetchWithRetry('/api/gemini/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents,
+      systemInstruction,
+      isThinkingMode,
+      useSearch,
+    }),
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return response.json();
+}
+
+export async function streamGeminiContent({
+  contents,
+  systemInstruction,
+  isThinkingMode = false,
+  useSearch = false,
+  onChunk,
+}: {
+  contents: any;
+  systemInstruction?: string;
+  isThinkingMode?: boolean;
+  useSearch?: boolean;
+  onChunk: (accumulatedText: string) => void;
+}): Promise<{ text: string; sources?: GroundingSource[] }> {
+  const response = await fetchWithRetry('/api/gemini/generate-stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents,
+      systemInstruction,
+      isThinkingMode,
+      useSearch,
+    }),
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error('Streaming response body unavailable');
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let accumulated = '';
+  let sources: GroundingSource[] | undefined;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) continue;
+      const jsonStr = line.slice(5).trim();
+      if (!jsonStr) continue;
+
+      let event: any;
+      try {
+        event = JSON.parse(jsonStr);
+      } catch {
+        continue;
+      }
+
+      if (event.error) {
+        throw new Error(event.error);
+      }
+      if (event.text) {
+        accumulated += event.text;
+        onChunk(accumulated);
+      }
+      if (event.sources) {
+        sources = event.sources;
+      }
+    }
   }
 
   return { text: accumulated, sources };
@@ -421,9 +369,6 @@ export async function analyzeImage({
   query: string;
   profile: UserProfile;
 }): Promise<string> {
-  const apiKey = getApiKey();
-  const ai = new GoogleGenAI({ apiKey });
-
   const systemInstruction = `${buildSystemInstruction(profile)}
 IMAGE UNDERSTANDING TASK:
 - Analyze the user-provided image carefully.
@@ -432,33 +377,23 @@ IMAGE UNDERSTANDING TASK:
 - Explain screenshots, charts, diagrams, or objects in clear detail.
 - CRITICAL: Never claim to see details that are not actually visible in the image. If something is blurry or uncertain, state so honestly.`;
 
-  for (const modelName of CANDIDATE_MODELS) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { inlineData: { data: base64, mimeType } },
-              { text: query || 'Describe this image in detail and extract all key information or text.' },
-            ],
-          },
-        ],
-        config: { systemInstruction },
-      });
+  const response = await fetchWithRetry('/api/gemini/analyze-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      base64,
+      mimeType,
+      query,
+      systemInstruction,
+    }),
+  });
 
-      if (response.text) {
-        return response.text;
-      }
-    } catch (err: any) {
-      console.warn(`analyzeImage error on ${modelName}:`, err?.message?.slice(0, 60));
-    }
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
   }
 
-  return profile.chatScriptMode === 'nastaliq'
-    ? 'تصویر کا تجزیہ مکمل نہیں ہو سکا، براہ کرم تصویر کا سائز کم کر کے دوبارہ کوشش کریں۔'
-    : 'Tasveer ka tajziya mukammal nahi ho saka. Barah-e-karam dobara koshish karein.';
+  const data = await response.json();
+  return data.text;
 }
 
 export async function analyzeDocument({
@@ -472,177 +407,103 @@ export async function analyzeDocument({
   query?: string;
   profile: UserProfile;
 }): Promise<string> {
-  const apiKey = getApiKey();
-  const ai = new GoogleGenAI({ apiKey });
-
   const systemInstruction = `${buildSystemInstruction(profile)}
 DOCUMENT & FILE ASSISTANT TASK:
 - You are analyzing the document titled "${filename}".
 - Summarize key points, answer questions, and extract critical facts, figures, and takeaways.
 - Provide structured headings and bullet points where helpful.`;
 
-  const promptText = query
-    ? `Document Name: ${filename}\n\nDocument Text:\n${content.slice(0, 40000)}\n\nUser Question:\n${query}`
-    : `Please summarize the key takeaways, main findings, and structure of this document:\n\nDocument Name: ${filename}\n\nDocument Text:\n${content.slice(0, 40000)}`;
+  const response = await fetchWithRetry('/api/gemini/analyze-document', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content,
+      filename,
+      query,
+      systemInstruction,
+    }),
+  });
 
-  for (const modelName of CANDIDATE_MODELS) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: promptText,
-        config: { systemInstruction },
-      });
-
-      if (response.text) {
-        return response.text;
-      }
-    } catch (err: any) {
-      console.warn(`analyzeDocument error on ${modelName}:`, err?.message?.slice(0, 60));
-    }
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
   }
 
-  return profile.chatScriptMode === 'nastaliq'
-    ? 'فائل کا تجزیہ مکمل نہیں ہو سکا، براہ کرم دوبارہ کوشش کیجیے۔'
-    : 'File ka tajziya mukammal nahi ho saka, barah-e-karam dobara koshish karein.';
+  const data = await response.json();
+  return data.text;
 }
 
-/**
- * Generates an AI futuristic cyber-tech image with multi-tier fallback (API -> SVG Generation -> Cyber Procedural SVG)
- */
-export async function generateAiImage(prompt: string): Promise<string> {
-  const apiKey = getApiKey();
-  const ai = new GoogleGenAI({ apiKey });
+export async function generateAiImage(
+  prompt: string,
+  options?: { aspectRatio?: string; imageSize?: string }
+): Promise<string> {
+  const response = await fetchWithRetry('/api/gemini/generate-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      prompt,
+      aspectRatio: options?.aspectRatio,
+      imageSize: options?.imageSize,
+    }),
+  });
 
-  // 1. Try candidate image generation models
-  const imageModels = ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'];
-  for (const imgModel of imageModels) {
-    try {
-      const response = await ai.models.generateContent({
-        model: imgModel,
-        contents: { parts: [{ text: `${prompt}, cyber-tech futuristic aesthetic, electric blue and cyan neon glow, subtle purple aura, masterpiece, ultra-detailed 8k` }] },
-        config: {
-          imageConfig: {
-            aspectRatio: '1:1',
-          },
-        } as any,
-      });
-
-      const parts = response.candidates?.[0]?.content?.parts || [];
-      for (const part of parts) {
-        if (part.inlineData) {
-          return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-        }
-      }
-    } catch (imgErr: any) {
-      console.warn(`Model ${imgModel} image generation unavailable:`, imgErr?.message?.slice(0, 60));
-    }
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
   }
 
-  // 2. Try LLM-synthesized cyberpunk vector illustration SVG
-  for (const textModel of CANDIDATE_MODELS) {
-    try {
-      const svgRes = await ai.models.generateContent({
-        model: textModel,
-        contents: `Generate a high-tech, futuristic cyber-tech vector illustration SVG for: "${prompt}".
-Requirements:
-- Deep dark background #050816
-- Electric blue #00BFFF and cyan #00E5FF neon strokes and glow
-- Subtle purple #7C4DFF accent gradients
-- ViewBox "0 0 512 512"
-Output ONLY the raw <svg>...</svg> code without markdown formatting or code fences.`,
-      });
-      const text = svgRes.text || '';
-      const match = text.match(/<svg[\s\S]*<\/svg>/i);
-      if (match) {
-        return `data:image/svg+xml;utf8,${encodeURIComponent(match[0])}`;
-      }
-    } catch (svgErr: any) {
-      console.warn(`SVG generation via ${textModel} skipped:`, svgErr?.message?.slice(0, 50));
-    }
+  const data = await response.json();
+  if (!data?.imageUrl) {
+    throw new Error('Image generation returned no image URL');
   }
-
-  // 3. Guaranteed high-tech procedural Cybernetic SVG generation fallback
-  return createProceduralCyberSvg(prompt);
+  return data.imageUrl;
 }
 
-/**
- * Procedural futuristic HUD / Holographic SVG generator
- * Guaranteed to never fail, giving instant visual feedback in cyber-tech theme.
- */
-function createProceduralCyberSvg(userPrompt: string): string {
-  const safeText = userPrompt.slice(0, 45).replace(/["'<>&]/g, '');
-  const id = Math.floor(Math.random() * 10000);
+export async function editAiImage({
+  base64Data,
+  mimeType,
+  prompt,
+  systemInstruction,
+}: {
+  base64Data: string;
+  mimeType: string;
+  prompt: string;
+  systemInstruction?: string;
+}): Promise<string | null> {
+  const response = await fetchWithRetry('/api/gemini/edit-image', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      base64Data,
+      mimeType,
+      prompt,
+      systemInstruction,
+    }),
+  });
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
-  <defs>
-    <radialGradient id="bgGrad${id}" cx="50%" cy="50%" r="70%">
-      <stop offset="0%" stop-color="#0B1530" />
-      <stop offset="60%" stop-color="#050816" />
-      <stop offset="100%" stop-color="#020308" />
-    </radialGradient>
-    <linearGradient id="neonCyan${id}" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00E5FF" />
-      <stop offset="50%" stop-color="#00BFFF" />
-      <stop offset="100%" stop-color="#7C4DFF" />
-    </linearGradient>
-    <filter id="glow${id}" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
-      <feMerge>
-        <feMergeNode in="blur" />
-        <feMergeNode in="SourceGraphic" />
-      </feMerge>
-    </filter>
-  </defs>
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
 
-  <!-- Background -->
-  <rect width="600" height="600" fill="url(#bgGrad${id})" />
+  const data = await response.json();
+  return data?.imageUrl || null;
+}
 
-  <!-- Cyber Grid Lines -->
-  <g stroke="rgba(0,191,255,0.08)" stroke-width="1">
-    <line x1="0" y1="150" x2="600" y2="150" />
-    <line x1="0" y1="300" x2="600" y2="300" />
-    <line x1="0" y1="450" x2="600" y2="450" />
-    <line x1="150" y1="0" x2="150" y2="600" />
-    <line x1="300" y1="0" x2="300" y2="600" />
-    <line x1="450" y1="0" x2="450" y2="600" />
-  </g>
+export async function generateAiVideo({
+  prompt,
+  aspectRatio,
+}: {
+  prompt: string;
+  aspectRatio?: string;
+}): Promise<string> {
+  const response = await fetchWithRetry('/api/gemini/generate-video', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, aspectRatio }),
+  });
 
-  <!-- Concentric Tech Rings -->
-  <circle cx="300" cy="300" r="230" fill="none" stroke="rgba(0,229,255,0.15)" stroke-width="1" stroke-dasharray="8 6" />
-  <circle cx="300" cy="300" r="190" fill="none" stroke="url(#neonCyan${id})" stroke-width="2" filter="url(#glow${id})" opacity="0.8" />
-  <circle cx="300" cy="300" r="140" fill="none" stroke="rgba(124,77,255,0.4)" stroke-width="1.5" stroke-dasharray="16 10" />
-  <circle cx="300" cy="300" r="80" fill="none" stroke="#00E5FF" stroke-width="3" filter="url(#glow${id})" />
-  <circle cx="300" cy="300" r="25" fill="#00E5FF" filter="url(#glow${id})" opacity="0.9" />
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
 
-  <!-- HUD Crosshairs & Corner Accents -->
-  <g stroke="#00E5FF" stroke-width="2" filter="url(#glow${id})">
-    <line x1="280" y1="300" x2="320" y2="300" />
-    <line x1="300" y1="280" x2="300" y2="320" />
-    
-    <!-- Corners -->
-    <path d="M 40 60 L 40 40 L 60 40" fill="none" />
-    <path d="M 540 40 L 560 40 L 560 60" fill="none" />
-    <path d="M 40 540 L 40 560 L 60 560" fill="none" />
-    <path d="M 540 560 L 560 560 L 560 540" fill="none" />
-  </g>
-
-  <!-- Glowing Nodes -->
-  <circle cx="200" cy="200" r="4" fill="#00E5FF" filter="url(#glow${id})" />
-  <circle cx="400" cy="200" r="4" fill="#7C4DFF" filter="url(#glow${id})" />
-  <circle cx="200" cy="400" r="4" fill="#7C4DFF" filter="url(#glow${id})" />
-  <circle cx="400" cy="400" r="4" fill="#00E5FF" filter="url(#glow${id})" />
-
-  <!-- Title & Prompt Label -->
-  <text x="300" y="90" font-family="monospace" font-size="16" font-weight="bold" fill="#00E5FF" text-anchor="middle" letter-spacing="4" filter="url(#glow${id})">
-    ILYAS AI // NEURAL SYNTHESIS
-  </text>
-  <text x="300" y="510" font-family="monospace" font-size="13" fill="#A78BFA" text-anchor="middle" letter-spacing="2">
-    ${safeText}
-  </text>
-  <text x="300" y="535" font-family="monospace" font-size="10" fill="rgba(154,164,178,0.7)" text-anchor="middle" letter-spacing="1">
-    RESOLUTION 8K // CYBER AESTHETIC
-  </text>
-</svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
 }

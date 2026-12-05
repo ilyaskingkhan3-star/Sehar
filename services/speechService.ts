@@ -1,66 +1,47 @@
 import { UserLanguage } from '../types';
-import { ttsEngine, cleanTextForTTS, TTSOptions } from './ttsEngine';
 
-export { ttsEngine, cleanTextForTTS };
+let currentUtterance: SpeechSynthesisUtterance | null = null;
+const speakingListeners = new Set<(speaking: boolean) => void>();
 
-type SpeakingListener = (speaking: boolean, text?: string) => void;
-
-/**
- * Subscribes to the central TTS engine speaking status.
- */
-export function subscribeToSpeakingStatus(listener: SpeakingListener): () => void {
-  return ttsEngine.subscribe((state) => {
-    listener(state.isSpeaking, state.activeText);
+function notifySpeakingStatus(speaking: boolean): void {
+  speakingListeners.forEach((listener) => {
+    try {
+      listener(speaking);
+    } catch {
+      // Ignore listener errors
+    }
   });
 }
 
-/**
- * Stops any active speech output immediately.
- */
+export function subscribeToSpeakingStatus(
+  listener: (speaking: boolean) => void
+): () => void {
+  speakingListeners.add(listener);
+  listener(isSpeaking());
+  return () => {
+    speakingListeners.delete(listener);
+  };
+}
+
 export function stopSpeaking(): void {
-  ttsEngine.stop();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+    currentUtterance = null;
+  }
+  notifySpeakingStatus(false);
 }
 
-/**
- * Returns true if TTS is currently speaking through the device speakers.
- */
 export function isSpeaking(): boolean {
-  return ttsEngine.isSpeaking();
-}
-
-/**
- * Pauses active speech playback.
- */
-export function pauseSpeaking(): void {
-  ttsEngine.pause();
-}
-
-/**
- * Resumes paused speech playback.
- */
-export function resumeSpeaking(): void {
-  ttsEngine.resume();
-}
-
-/**
- * Returns true if TTS is paused.
- */
-export function isSpeakingPaused(): boolean {
-  return ttsEngine.isPaused();
-}
-
-/**
- * Pre-load and cache browser voices for fallback.
- */
-export function getAvailableVoices(): SpeechSynthesisVoice[] {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
-  return window.speechSynthesis.getVoices() || [];
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    return window.speechSynthesis.speaking;
+  }
+  return false;
 }
 
 const PITCH_STORAGE_KEY = 'urfi_voice_pitch';
 
 export function getStoredVoicePitch(): number {
-  if (typeof window === 'undefined') return 1.05;
+  if (typeof window === 'undefined') return 1.0;
   try {
     const val = localStorage.getItem(PITCH_STORAGE_KEY);
     if (val) {
@@ -70,28 +51,16 @@ export function getStoredVoicePitch(): number {
       }
     }
   } catch (e) {}
-  return 1.05;
+  return 1.0;
 }
 
 export function saveStoredVoicePitch(pitch: number): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(PITCH_STORAGE_KEY, String(pitch));
-    ttsEngine.setVoicePitch(pitch);
   } catch (e) {}
 }
 
-/**
- * Strips markdown, emojis, asterisks, URLs, and code blocks for clean, articulate speech synthesis.
- */
-export function cleanTextForSpeech(rawText: string): string {
-  return cleanTextForTTS(rawText);
-}
-
-/**
- * Speaks text using the high-fidelity TTS engine (Gemini 3.8 Flash Lite TTS + browser fallback).
- * Plays back natural-sounding speech through the user's device speakers.
- */
 export function speakText(
   text: string,
   language: UserLanguage = 'ur',
@@ -100,25 +69,95 @@ export function speakText(
   pitchOrOnEnd?: number | (() => void),
   onEnd?: () => void
 ): void {
-  const cb = typeof pitchOrOnEnd === 'function' ? pitchOrOnEnd : onEnd;
-  const pitch = typeof pitchOrOnEnd === 'number' ? pitchOrOnEnd : getStoredVoicePitch();
-
-  ttsEngine.speak(text, {
-    voice: voiceName,
-    language,
-    rate,
-    pitch,
-    onEnd: cb,
-    onError: cb,
-  }).catch((err) => {
-    console.warn('speakText error:', err);
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    const cb = typeof pitchOrOnEnd === 'function' ? pitchOrOnEnd : onEnd;
     if (cb) cb();
-  });
+    return;
+  }
+
+  stopSpeaking();
+
+  // Strip markdown symbols and emojis for cleaner speech
+  const cleanText = text
+    .replace(/[#*_~`>[\]()]/g, ' ')
+    .replace(/https?:\/\/\S+/g, '')
+    .trim();
+
+  const cb = typeof pitchOrOnEnd === 'function' ? pitchOrOnEnd : onEnd;
+  if (!cleanText) {
+    if (cb) cb();
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  currentUtterance = utterance;
+  utterance.rate = rate;
+
+  const effectivePitch = typeof pitchOrOnEnd === 'number' ? pitchOrOnEnd : getStoredVoicePitch();
+  utterance.pitch = Math.max(0.5, Math.min(1.5, effectivePitch));
+
+  const voices = window.speechSynthesis.getVoices();
+
+  // Find optimal voice based on language and preference
+  if (language === 'ur') {
+    const urduVoice = voices.find(v => v.lang.startsWith('ur') || v.lang.includes('PK'));
+    const hindiVoice = voices.find(v => v.lang.startsWith('hi'));
+    if (urduVoice) {
+      utterance.voice = urduVoice;
+      utterance.lang = urduVoice.lang;
+    } else if (hindiVoice) {
+      utterance.voice = hindiVoice;
+      utterance.lang = 'hi-IN';
+    } else {
+      utterance.lang = 'ur-PK';
+    }
+  } else if (language === 'roman-ur' || language === 'roman-ps') {
+    // For Roman Urdu, a South Asian English voice or standard clear female voice sounds best
+    const indVoice = voices.find(v => v.lang.includes('IN') || v.name.includes('India'));
+    const naturalVoice = voices.find(v => (v.name.includes('Natural') || v.name.includes('Online') || v.name.includes('Female')) && v.lang.startsWith('en'));
+    if (indVoice) {
+      utterance.voice = indVoice;
+      utterance.lang = indVoice.lang;
+    } else if (naturalVoice) {
+      utterance.voice = naturalVoice;
+      utterance.lang = naturalVoice.lang;
+    } else {
+      utterance.lang = 'en-US';
+    }
+  } else {
+    // English
+    if (voiceName) {
+      const preferred = voices.find(v => v.name.toLowerCase().includes(voiceName.toLowerCase()));
+      if (preferred) utterance.voice = preferred;
+    }
+    if (!utterance.voice) {
+      const femaleVoice = voices.find(v => v.lang.startsWith('en') && (v.name.includes('Female') || v.name.includes('Zira') || v.name.includes('Samantha')));
+      if (femaleVoice) utterance.voice = femaleVoice;
+    }
+    utterance.lang = 'en-US';
+  }
+
+  utterance.onstart = () => {
+    notifySpeakingStatus(true);
+  };
+
+  utterance.onend = () => {
+    currentUtterance = null;
+    notifySpeakingStatus(false);
+    if (cb) cb();
+  };
+
+  utterance.onerror = (e) => {
+    console.warn('SpeechSynthesis error:', e);
+    currentUtterance = null;
+    notifySpeakingStatus(false);
+    if (cb) cb();
+  };
+
+  window.speechSynthesis.speak(utterance);
 }
 
-/**
- * STT Recognition Helper for voice input
- */
+// STT Recognition Helper
 export function createSpeechRecognizer(
   language: UserLanguage,
   onResult: (transcript: string, isFinal: boolean) => void,
