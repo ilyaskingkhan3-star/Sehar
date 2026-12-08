@@ -7,6 +7,13 @@ import type { Request, Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
 import type { LiveServerMessage, FunctionDeclaration } from '@google/genai';
+import { requireAuth } from './src/middleware/auth.ts';
+import type { AuthRequest } from './src/middleware/auth.ts';
+import {
+  getUserWorkspaceData,
+  syncUserWorkspaceData,
+  deleteUserItemsByClientIds,
+} from './src/db/users.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +63,23 @@ const SET_ALARM_DECLARATION: FunctionDeclaration = {
         description: 'Optional short label for the alarm, e.g. "Morning Walk" or "Take Medicine".',
       },
     },
+  },
+};
+
+const SET_THEME_DECLARATION: FunctionDeclaration = {
+  name: 'setTheme',
+  description:
+    'Changes the visual theme / color mode of the Urfi application whenever the user asks to switch, change, or set the theme, colors, or light/dark mode.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      themeId: {
+        type: Type.STRING,
+        description:
+          'One of: "ilyas-cyber", "dynamic-mood", "neural-aurora", "urfi-futuristic", "dark", "light", "sunset-gold", "cyber-violet", "time-of-day".',
+      },
+    },
+    required: ['themeId'],
   },
 };
 
@@ -965,6 +989,78 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
     }
   });
 
+  // Secured Cloud SQL Workspace Routes (Firebase Auth Bearer token required)
+  app.get('/api/db/workspace', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const data = await getUserWorkspaceData(
+        uid,
+        req.user?.email || '',
+        req.user?.name || undefined
+      );
+      res.json(data);
+    } catch (error: any) {
+      console.error('Failed to load workspace:', error);
+      res.status(500).json({ error: error?.message || 'Failed to load workspace data' });
+    }
+  });
+
+  app.post('/api/db/sync', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const { notes: incomingNotes, tasks: incomingTasks, alarms: incomingAlarms, messages: incomingMessages } =
+        req.body || {};
+      const result = await syncUserWorkspaceData(
+        uid,
+        req.user?.email || '',
+        {
+          notes: Array.isArray(incomingNotes) ? incomingNotes : undefined,
+          tasks: Array.isArray(incomingTasks) ? incomingTasks : undefined,
+          alarms: Array.isArray(incomingAlarms) ? incomingAlarms : undefined,
+          messages: Array.isArray(incomingMessages) ? incomingMessages : undefined,
+        },
+        req.user?.name || undefined
+      );
+      res.json(result);
+    } catch (error: any) {
+      console.error('Failed to sync workspace:', error);
+      res.status(500).json({ error: error?.message || 'Failed to sync workspace data' });
+    }
+  });
+
+  app.delete('/api/db/items', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      const { type, ids } = req.body || {};
+      if (!['notes', 'tasks', 'alarms'].includes(type) || !Array.isArray(ids)) {
+        res.status(400).json({ error: 'Invalid type or ids array' });
+        return;
+      }
+      const result = await deleteUserItemsByClientIds(
+        uid,
+        req.user?.email || '',
+        type,
+        ids.map((id: unknown) => String(id))
+      );
+      res.json(result);
+    } catch (error: any) {
+      console.error('Failed to delete workspace items:', error);
+      res.status(500).json({ error: error?.message || 'Failed to delete workspace items' });
+    }
+  });
+
   // Setup Vite middleware in development or serve static build in production
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -1029,7 +1125,10 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
             tools.push({ googleMaps: {} });
           } else {
             if (msg.useSearch) tools.push({ googleSearch: {} });
-            if (msg.enableAlarmTool) tools.push({ functionDeclarations: [SET_ALARM_DECLARATION] });
+            const declarations: FunctionDeclaration[] = [];
+            if (msg.enableAlarmTool) declarations.push(SET_ALARM_DECLARATION);
+            if (msg.enableThemeTool) declarations.push(SET_THEME_DECLARATION);
+            if (declarations.length > 0) tools.push({ functionDeclarations: declarations });
           }
 
           let openSent = false;

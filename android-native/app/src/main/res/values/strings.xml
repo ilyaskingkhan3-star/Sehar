@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">URFI ILYAS</string>
+    <string name="reminder_channel_name">URFI Reminders &amp; Alarms</string>
+    <string name="reminder_channel_description">Local scheduled reminder and alarm notifications from URFI ILYAS.</string>
+</resources>

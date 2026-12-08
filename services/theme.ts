@@ -497,3 +497,154 @@ export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void 
   }
 }
 
+export interface ParsedThemeCommand {
+  isThemeIntent: boolean;
+  themeId?: ThemeId;
+  themeName?: string;
+  missingTheme?: boolean;
+}
+
+const THEME_ALIAS_MAP: Array<{ id: ThemeId; patterns: RegExp[] }> = [
+  {
+    id: 'sunset-gold',
+    patterns: [
+      /\bsunset\s*gold\b/i,
+      /\bgold(?:en)?\s*(?:theme|mode)?\b/i,
+      /\bamber\b/i,
+      /\bsolar\s*(?:core|radiance)?\b/i,
+      /\bsunset\b/i,
+      /\bsunehri\b/i,
+    ],
+  },
+  {
+    id: 'cyber-violet',
+    patterns: [
+      /\bcyber\s*violet\b/i,
+      /\bviolet\b/i,
+      /\bpurple\b/i,
+      /\bamethyst\b/i,
+      /\bsynthwave\b/i,
+      /\bpsionic\b/i,
+      /\bjamni\b/i,
+    ],
+  },
+  {
+    id: 'neural-aurora',
+    patterns: [/\bneural\s*aurora\b/i, /\baurora\b/i],
+  },
+  {
+    id: 'ilyas-cyber',
+    patterns: [
+      /\bilyas\s*(?:ai\s*)?cyber(?:\s*-?\s*tech)?\b/i,
+      /\bcyber\s*-?\s*tech\b/i,
+      /\bsignature\s*ai\b/i,
+      /\bdefault\s*(?:theme|mode)\b/i,
+      /\boriginal\s*(?:theme|mode)\b/i,
+    ],
+  },
+  {
+    id: 'urfi-futuristic',
+    patterns: [
+      /\burfi\s*futuristic\b/i,
+      /\bfuturistic\b/i,
+      /\bneon\s*cyan\b/i,
+      /\bcyan\s*(?:theme|mode|neon)?\b/i,
+    ],
+  },
+  {
+    id: 'dynamic-mood',
+    patterns: [
+      /\bdynamic\s*mood\b/i,
+      /\bmood\s*(?:adaptive|theme|mode)\b/i,
+      /\badaptive\s*(?:theme|mode|live)\b/i,
+      /\bemotion\s*(?:theme|mode)\b/i,
+    ],
+  },
+  {
+    id: 'time-of-day',
+    patterns: [
+      /\btime\s*-?\s*of\s*-?\s*day\b/i,
+      /\bcircadian\b/i,
+      /\bauto(?:matic)?\s*(?:theme|mode)\b/i,
+    ],
+  },
+  {
+    id: 'light',
+    patterns: [
+      /\blight\s*(?:theme|mode)\b/i,
+      /\bday(?:light)?\s*(?:theme|mode)\b/i,
+      /\bbright\s*(?:theme|mode)\b/i,
+      /\bwhite\s*(?:theme|mode)\b/i,
+      /\bto\s+light\b/i,
+      /\broshan\b/i,
+    ],
+  },
+  {
+    id: 'dark',
+    patterns: [
+      /\bdark\s*(?:theme|mode)\b/i,
+      /\bnight\s*(?:theme|mode)\b/i,
+      /\bblack\s*(?:theme|mode)\b/i,
+      /\bstealth\s*(?:theme|mode)?\b/i,
+      /\bto\s+dark\b/i,
+      /\bandhera\b/i,
+    ],
+  },
+];
+
+export function resolveThemeIdFromText(text: string): ThemeId | null {
+  const normalized = text.trim();
+  if (!normalized) return null;
+
+  // Exact ID match first (for tool calls or direct IDs)
+  const lower = normalized.toLowerCase();
+  if (lower in THEMES) {
+    return lower as ThemeId;
+  }
+
+  for (const entry of THEME_ALIAS_MAP) {
+    if (entry.patterns.some((re) => re.test(normalized))) {
+      return entry.id;
+    }
+  }
+  return null;
+}
+
+export function parseThemeCommand(input: string): ParsedThemeCommand {
+  const text = (input || '').trim();
+  if (!text) return { isThemeIntent: false };
+
+  // Explicit intent cues in English and Roman Urdu
+  const hasThemeNoun = /\b(theme|mode|appearance|palette|color\s*scheme|rang|look)\b/i.test(text);
+  const hasActionVerb =
+    /\b(switch|change|set|apply|enable|activate|use|turn\s+on|make\s+it|go|kar\s*do|kardo|kar\s*dein|kardein|laga\s*do|lagao|lagayein|badal\s*do|badlo|badlein|rakh\s*do|rakho|chala\s*do)\b/i.test(
+      text
+    );
+
+  // Exclude clear non-switching questions like "what themes do you have" unless they also name a target with action
+  const isQuestionOnly =
+    /^(what|which|tell me|explain|why|how|kya|kaun\s*sa|kaun\s*si)\b/i.test(text) && !hasActionVerb;
+  if (isQuestionOnly) {
+    return { isThemeIntent: false };
+  }
+
+  const matchedThemeId = resolveThemeIdFromText(text);
+
+  if (matchedThemeId && (hasThemeNoun || hasActionVerb)) {
+    return {
+      isThemeIntent: true,
+      themeId: matchedThemeId,
+      themeName: THEMES[matchedThemeId].name,
+    };
+  }
+
+  // Handle "switch theme" / "change the theme" / "theme badlo" without naming one
+  if (hasThemeNoun && hasActionVerb && !matchedThemeId) {
+    return {
+      isThemeIntent: true,
+      missingTheme: true,
+    };
+  }
+
+  return { isThemeIntent: false };
+}

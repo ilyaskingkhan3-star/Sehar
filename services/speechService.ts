@@ -1,7 +1,46 @@
 import { UserLanguage } from '../types';
+import {
+  computePhoneticProsody,
+  detectSpeechScript,
+  getVoicesReady,
+  preparePhoneticSpeechText,
+  selectOptimalBrowserVoice,
+  splitIntoSpeechChunks,
+} from './urduPhonetics';
 
 let currentUtterance: SpeechSynthesisUtterance | null = null;
+let playbackToken = 0;
+let isQueuePlaying = false;
+let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
 const speakingListeners = new Set<(speaking: boolean) => void>();
+
+function clearKeepAlive(): void {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
+}
+
+function startKeepAlive(token: number): void {
+  clearKeepAlive();
+  keepAliveTimer = setInterval(() => {
+    if (
+      token === playbackToken &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      window.speechSynthesis.speaking
+    ) {
+      try {
+        window.speechSynthesis.pause();
+        window.speechSynthesis.resume();
+      } catch {
+        // Ignore browser-specific pause/resume quirks
+      }
+    } else {
+      clearKeepAlive();
+    }
+  }, 8000);
+}
 
 function notifySpeakingStatus(speaking: boolean): void {
   speakingListeners.forEach((listener) => {
@@ -24,14 +63,22 @@ export function subscribeToSpeakingStatus(
 }
 
 export function stopSpeaking(): void {
+  playbackToken += 1;
+  isQueuePlaying = false;
+  clearKeepAlive();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore cancellation errors
+    }
     currentUtterance = null;
   }
   notifySpeakingStatus(false);
 }
 
 export function isSpeaking(): boolean {
+  if (isQueuePlaying) return true;
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     return window.speechSynthesis.speaking;
   }
@@ -69,92 +116,115 @@ export function speakText(
   pitchOrOnEnd?: number | (() => void),
   onEnd?: () => void
 ): void {
+  const cb = typeof pitchOrOnEnd === 'function' ? pitchOrOnEnd : onEnd;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    const cb = typeof pitchOrOnEnd === 'function' ? pitchOrOnEnd : onEnd;
     if (cb) cb();
     return;
   }
 
   stopSpeaking();
+  const activeToken = playbackToken;
 
-  // Strip markdown symbols and emojis for cleaner speech
+  // Strip markdown symbols, code blocks, URLs, and emojis for cleaner speech
   const cleanText = text
-    .replace(/[#*_~`>[\]()]/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/https?:\/\/\S+/g, '')
+    .replace(/[#*_~`>[\]()|\\]/g, ' ')
+    .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '')
+    .replace(/\s+/g, ' ')
     .trim();
 
-  const cb = typeof pitchOrOnEnd === 'function' ? pitchOrOnEnd : onEnd;
   if (!cleanText) {
     if (cb) cb();
     return;
   }
 
-  const utterance = new SpeechSynthesisUtterance(cleanText);
-  currentUtterance = utterance;
-  utterance.rate = rate;
-
   const effectivePitch = typeof pitchOrOnEnd === 'number' ? pitchOrOnEnd : getStoredVoicePitch();
-  utterance.pitch = Math.max(0.5, Math.min(1.5, effectivePitch));
+  const script = detectSpeechScript(cleanText, language);
+  const prosody = computePhoneticProsody(script, rate, effectivePitch);
 
-  const voices = window.speechSynthesis.getVoices();
+  const startPlayback = async () => {
+    const voices = await getVoicesReady(220);
+    if (activeToken !== playbackToken) return;
 
-  // Find optimal voice based on language and preference
-  if (language === 'ur') {
-    const urduVoice = voices.find(v => v.lang.startsWith('ur') || v.lang.includes('PK'));
-    const hindiVoice = voices.find(v => v.lang.startsWith('hi'));
-    if (urduVoice) {
-      utterance.voice = urduVoice;
-      utterance.lang = urduVoice.lang;
-    } else if (hindiVoice) {
-      utterance.voice = hindiVoice;
-      utterance.lang = 'hi-IN';
-    } else {
-      utterance.lang = 'ur-PK';
-    }
-  } else if (language === 'roman-ur' || language === 'roman-ps') {
-    // For Roman Urdu, a South Asian English voice or standard clear female voice sounds best
-    const indVoice = voices.find(v => v.lang.includes('IN') || v.name.includes('India'));
-    const naturalVoice = voices.find(v => (v.name.includes('Natural') || v.name.includes('Online') || v.name.includes('Female')) && v.lang.startsWith('en'));
-    if (indVoice) {
-      utterance.voice = indVoice;
-      utterance.lang = indVoice.lang;
-    } else if (naturalVoice) {
-      utterance.voice = naturalVoice;
-      utterance.lang = naturalVoice.lang;
-    } else {
-      utterance.lang = 'en-US';
-    }
-  } else {
-    // English
-    if (voiceName) {
-      const preferred = voices.find(v => v.name.toLowerCase().includes(voiceName.toLowerCase()));
-      if (preferred) utterance.voice = preferred;
-    }
-    if (!utterance.voice) {
-      const femaleVoice = voices.find(v => v.lang.startsWith('en') && (v.name.includes('Female') || v.name.includes('Zira') || v.name.includes('Samantha')));
-      if (femaleVoice) utterance.voice = femaleVoice;
-    }
-    utterance.lang = 'en-US';
-  }
+    const chosenVoice = selectOptimalBrowserVoice(voices, script, voiceName);
+    const { spokenText, utteranceLang } = preparePhoneticSpeechText(
+      cleanText,
+      script,
+      chosenVoice?.lang
+    );
 
-  utterance.onstart = () => {
+    const chunks = splitIntoSpeechChunks(spokenText, 175);
+    if (chunks.length === 0) {
+      if (cb) cb();
+      return;
+    }
+
+    isQueuePlaying = true;
     notifySpeakingStatus(true);
+    startKeepAlive(activeToken);
+
+    let index = 0;
+    const speakNextChunk = () => {
+      if (activeToken !== playbackToken) return;
+      if (index >= chunks.length) {
+        currentUtterance = null;
+        isQueuePlaying = false;
+        clearKeepAlive();
+        notifySpeakingStatus(false);
+        if (cb) cb();
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      currentUtterance = utterance;
+      utterance.rate = prosody.rate;
+      utterance.pitch = prosody.pitch;
+      utterance.lang = utteranceLang;
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+      }
+
+      utterance.onstart = () => {
+        if (activeToken === playbackToken) {
+          notifySpeakingStatus(true);
+        }
+      };
+
+      utterance.onend = () => {
+        if (activeToken !== playbackToken) return;
+        index += 1;
+        speakNextChunk();
+      };
+
+      utterance.onerror = (e) => {
+        if (activeToken !== playbackToken) return;
+        console.warn('SpeechSynthesis error:', e);
+        currentUtterance = null;
+        isQueuePlaying = false;
+        clearKeepAlive();
+        notifySpeakingStatus(false);
+        if (cb) cb();
+      };
+
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        console.warn('window.speechSynthesis.speak failed:', err);
+        currentUtterance = null;
+        isQueuePlaying = false;
+        clearKeepAlive();
+        notifySpeakingStatus(false);
+        if (cb) cb();
+      }
+    };
+
+    speakNextChunk();
   };
 
-  utterance.onend = () => {
-    currentUtterance = null;
-    notifySpeakingStatus(false);
-    if (cb) cb();
-  };
-
-  utterance.onerror = (e) => {
-    console.warn('SpeechSynthesis error:', e);
-    currentUtterance = null;
-    notifySpeakingStatus(false);
-    if (cb) cb();
-  };
-
-  window.speechSynthesis.speak(utterance);
+  void startPlayback();
 }
 
 // STT Recognition Helper

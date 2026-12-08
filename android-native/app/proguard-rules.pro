@@ -1,0 +1,4 @@
+-keepattributes *Annotation*
+-keep class com.urfi.ilyas.assistant.data.local.entity.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

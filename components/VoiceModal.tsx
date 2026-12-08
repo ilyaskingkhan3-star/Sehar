@@ -55,6 +55,11 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
       (text, isFinal) => {
         setTranscript(text);
         setAudioLevel(Math.min(1, text.length * 0.05 + 0.3));
+        if (text.trim().length > 2) {
+          setCurrentMood((prev) =>
+            detectUrfiMood('', { userInput: text, currentMood: prev, isStreaming: !isFinal })
+          );
+        }
         if (isFinal && text.trim().length > 2) {
           handleVoiceQuery(text);
         }
@@ -101,6 +106,7 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
   const handleVoiceQuery = async (queryText: string) => {
     stopListening();
     setIsProcessing(true);
+    setCurrentMood((prev) => detectUrfiMood('', { userInput: queryText, currentMood: prev }));
 
     if (onAddMessage) {
       onAddMessage({
@@ -120,7 +126,13 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
 
       setResponse(res.text);
       if (res.text) {
-        setCurrentMood(detectUrfiMood(res.text));
+        setCurrentMood((prev) =>
+          detectUrfiMood(res.text, {
+            userInput: queryText,
+            assistantOutput: res.text,
+            currentMood: prev,
+          })
+        );
       }
 
       if (onAddMessage) {

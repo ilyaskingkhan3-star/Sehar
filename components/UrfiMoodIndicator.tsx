@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { UrfiMoodType } from '../types';
-import { analyzeUrduSentiment, SentimentAnalysisResult } from '../services/sentimentService';
+import { analyzeUrduSentiment, SentimentAnalysisResult, SentimentContextOptions } from '../services/sentimentService';
 
 export type { UrfiMoodType };
 export { analyzeUrduSentiment };
-export type { SentimentAnalysisResult };
+export type { SentimentAnalysisResult, SentimentContextOptions };
 
 export interface UrfiMoodDetails {
   type: UrfiMoodType;
@@ -210,13 +210,28 @@ export const URFI_MOODS: Record<UrfiMoodType, UrfiMoodDetails> = {
 };
 
 /**
- * Detects Urfi's mood from text (supporting Roman Urdu, Urdu Script, and English)
- * utilizing the comprehensive emotional sentiment analyzer.
+ * Detects Urfi's mood from assistant output, user trigger keywords, and recent conversation turns
+ * (supporting Roman Urdu, Urdu Script, and English) for rapid mood adaptation.
  */
-export function detectUrfiMood(text: string): UrfiMoodType {
-  if (!text || text.trim().length === 0) return 'neutral';
-  
-  const result = analyzeUrduSentiment(text);
+export function detectUrfiMood(
+  text: string,
+  userInputOrOptions?: string | SentimentContextOptions
+): UrfiMoodType {
+  const options: SentimentContextOptions | undefined =
+    typeof userInputOrOptions === 'string'
+      ? { userInput: userInputOrOptions, assistantOutput: text }
+      : userInputOrOptions;
+
+  const hasUserInput = Boolean(options?.userInput && options.userInput.trim().length > 0);
+  const hasOutput = Boolean(
+    (options?.assistantOutput && options.assistantOutput.trim().length > 0) ||
+      (text && text.trim().length > 0)
+  );
+  if (!hasUserInput && !hasOutput && !(options?.recentMessages?.length)) {
+    return options?.currentMood || 'neutral';
+  }
+
+  const result = analyzeUrduSentiment(text, options);
   return result.mood;
 }
 

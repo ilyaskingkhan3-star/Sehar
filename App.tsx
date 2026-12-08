@@ -11,7 +11,7 @@ import {
 } from './services/geminiService';
 import NeuralCore from './components/NeuralCore';
 import Logo from './components/Logo';
-import { ThemeId, THEMES, getStoredTheme, saveStoredTheme, applyThemeToDocument } from './services/theme';
+import { ThemeId, THEMES, getStoredTheme, saveStoredTheme, applyThemeToDocument, parseThemeCommand, resolveThemeIdFromText } from './services/theme';
 import { ThemeQuickSwitcher, ThemeSettingsSection } from './components/ThemeSwitcher';
 import UrfiMoodIndicator, { detectUrfiMood, UrfiMoodType } from './components/UrfiMoodIndicator';
 import OfflineStatusBanner from './components/OfflineStatusBanner';
@@ -24,7 +24,14 @@ import { WakeWordConfig, Task, Note, Alarm } from './types';
 import { DEFAULT_WAKE_WORD_CONFIG, WakeWordManager, WakeWordStatus, isLocalSpeechRecognitionSupported } from './services/wakeWordService';
 import { getStoredTasks, saveStoredTasks, getStoredNotes, saveStoredNotes, getStoredAlarms, saveStoredAlarms } from './services/storage';
 import { mergeNotes, mergeTasks } from './services/backupService';
-import { getStoredVoicePitch, saveStoredVoicePitch } from './services/speechService';
+import {
+  getStoredVoicePitch,
+  saveStoredVoicePitch,
+  speakText as speakBrowserSpeech,
+  stopSpeaking as stopBrowserSpeaking,
+  subscribeToSpeakingStatus,
+} from './services/speechService';
+import { detectSpeechScript } from './services/urduPhonetics';
 import {
   parseAlarmCommand,
   createAlarmFromDate,
@@ -36,7 +43,11 @@ import {
   triggerAlarmBrowserNotification,
   startAlarmLoop,
 } from './services/alarmService';
-import { CheckSquare, FileText, Database, AlarmClock, Bell, Mic } from 'lucide-react';
+import { CheckSquare, FileText, Database, AlarmClock, Bell, Mic, HardDrive, Palette } from 'lucide-react';
+import { GoogleDriveModal } from './components/GoogleDriveModal';
+import { GoogleDriveSettingsSection } from './components/GoogleDriveSettingsSection';
+import { subscribeDriveAuth } from './services/googleDriveService';
+import { subscribeSilentCloudSync, syncCloudWorkspace } from './services/cloudSyncService';
 
 // --- Icons ---
 const ScreenShareIcon = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M12 21v-4"/><path d="m17 2 5 5-5 5"/><path d="M22 7h-9"/></svg>;
@@ -166,6 +177,7 @@ const App: React.FC = () => {
     try {
       saveStoredTasks(newTasks);
     } catch (_) {}
+    syncCloudWorkspace({ tasks: newTasks });
   }, []);
 
   // Alarms State & Local Alert Scheduler
@@ -180,11 +192,13 @@ const App: React.FC = () => {
   const [ringingAlarm, setRingingAlarm] = useState<Alarm | null>(null);
   const stopAlarmAudioRef = useRef<(() => void) | null>(null);
   const [alarmToast, setAlarmToast] = useState<{ message: string; timeLabel: string } | null>(null);
+  const [themeToast, setThemeToast] = useState<{ themeName: string; color: string } | null>(null);
   const [isVoiceCommandListening, setIsVoiceCommandListening] = useState(false);
   const voiceCommandRecRef = useRef<any>(null);
   const liveInputRef = useRef('');
   const liveOutputRef = useRef('');
   const lastLiveAlarmAtRef = useRef(0);
+  const lastLiveThemeAtRef = useRef(0);
 
   const handleAlarmsChange = useCallback((newAlarms: Alarm[]) => {
     setAlarms(newAlarms);
@@ -192,6 +206,7 @@ const App: React.FC = () => {
     try {
       saveStoredAlarms(newAlarms);
     } catch (_) {}
+    syncCloudWorkspace({ alarms: newAlarms });
   }, []);
 
   useEffect(() => {
@@ -205,6 +220,7 @@ const App: React.FC = () => {
       try {
         saveStoredAlarms(updated);
       } catch (_) {}
+      syncCloudWorkspace({ alarms: updated });
       return updated;
     });
     requestAlarmNotificationPermission().catch(() => {});
@@ -293,12 +309,55 @@ const App: React.FC = () => {
     }
   });
   const [isNotesOpen, setIsNotesOpen] = useState(false);
+  const [isDriveOpen, setIsDriveOpen] = useState(false);
+  const [isDriveConnected, setIsDriveConnected] = useState(false);
+
+  useEffect(() => {
+    return subscribeDriveAuth(({ hasToken }) => {
+      setIsDriveConnected(hasToken);
+    });
+  }, []);
+
+  useEffect(() => {
+    return subscribeSilentCloudSync((remote) => {
+      if (remote.notes.length > 0) {
+        setNotes((prev) => {
+          const merged = mergeNotes(prev, remote.notes);
+          try {
+            saveStoredNotes(merged);
+          } catch (_) {}
+          return merged;
+        });
+      }
+      if (remote.tasks.length > 0) {
+        setTasks((prev) => {
+          const merged = mergeTasks(prev, remote.tasks);
+          try {
+            saveStoredTasks(merged);
+          } catch (_) {}
+          return merged;
+        });
+      }
+      if (remote.alarms.length > 0) {
+        setAlarms((prev) => {
+          const seen = new Set(prev.map((a) => a.id));
+          const merged = [...prev, ...remote.alarms.filter((a) => !seen.has(a.id))];
+          alarmsRef.current = merged;
+          try {
+            saveStoredAlarms(merged);
+          } catch (_) {}
+          return merged;
+        });
+      }
+    });
+  }, []);
 
   const handleNotesChange = useCallback((newNotes: Note[]) => {
     setNotes(newNotes);
     try {
       saveStoredNotes(newNotes);
     } catch (_) {}
+    syncCloudWorkspace({ notes: newNotes });
   }, []);
 
   // Voice Pitch State for AI Audio Output (0.5x to 1.5x, default 1.0x)
@@ -361,9 +420,15 @@ const App: React.FC = () => {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
           setTranscriptions(parsed);
-          const lastMsg = [...parsed].reverse().find(m => m.role === 'jarvis' || m.role === 'assistant');
-          if (lastMsg && lastMsg.text) {
-            setUrfiMood(detectUrfiMood(lastMsg.text));
+          const lastAssistant = [...parsed].reverse().find(m => m.role === 'jarvis' || m.role === 'assistant');
+          const lastUser = [...parsed].reverse().find(m => m.role === 'user');
+          if (lastAssistant?.text || lastUser?.text) {
+            setUrfiMood(
+              detectUrfiMood(lastAssistant?.text || '', {
+                userInput: lastUser?.text,
+                recentMessages: parsed.slice(-4),
+              })
+            );
           }
         }
       }
@@ -388,10 +453,17 @@ const App: React.FC = () => {
     }
   }, [transcriptions]);
 
-  const handleThemeChange = useCallback((theme: ThemeId) => {
+  const handleThemeChange = useCallback((theme: ThemeId, showToast = false) => {
     setCurrentTheme(theme);
     saveStoredTheme(theme);
     applyThemeToDocument(theme);
+    if (showToast) {
+      const cfg = THEMES[theme];
+      setThemeToast({ themeName: cfg.name, color: cfg.primaryColor });
+      setTimeout(() => {
+        setThemeToast((curr) => (curr?.themeName === cfg.name ? null : curr));
+      }, 4500);
+    }
   }, []);
 
   useEffect(() => {
@@ -517,14 +589,61 @@ const App: React.FC = () => {
     return () => stopVideoLoop();
   }, [status, isCameraActive, isScreenSharing, startVideoLoop, stopVideoLoop]);
 
+  useEffect(() => {
+    let rafId: number | null = null;
+    let isFallbackSpeaking = false;
+
+    const tick = () => {
+      if (!isFallbackSpeaking) return;
+      const level = 0.24 + Math.sin(Date.now() / 115) * 0.16 + Math.cos(Date.now() / 68) * 0.11;
+      setAudioLevel(Math.max(0.08, Math.min(0.82, level)));
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const unsubscribe = subscribeToSpeakingStatus((speaking) => {
+      isFallbackSpeaking = speaking;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (speaking) {
+        rafId = requestAnimationFrame(tick);
+      } else if (status === ConnectionStatus.DISCONNECTED) {
+        setAudioLevel(0);
+      }
+    });
+
+    return () => {
+      isFallbackSpeaking = false;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      unsubscribe();
+    };
+  }, [status]);
+
   const stopAllAudio = () => {
     sourcesRef.current.forEach(source => { try { source.stop(); } catch (e) {} });
     sourcesRef.current.clear();
     nextStartTimeRef.current = 0;
+    stopBrowserSpeaking();
   };
+
+  const speakWithBrowserFallback = useCallback((text: string, pitch: number) => {
+    const fallbackLang = language === 'ur' ? 'ur' : 'roman-ur';
+    const detectedLang = detectSpeechScript(text, fallbackLang);
+    speakBrowserSpeech(text, detectedLang, selectedVoice, 1.0, pitch);
+  }, [language, selectedVoice]);
 
   const speakText = async (text: string) => {
     if (!text || !useTTS) return;
+    stopBrowserSpeaking();
+    const currentPitch = voicePitchRef.current || 1.0;
+
+    // Instant Urdu/Roman-Urdu phonetic SpeechSynthesis fallback when offline
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      speakWithBrowserFallback(text, currentPitch);
+      return;
+    }
+
     try {
       const response = await fetch('/api/tts', {
         method: 'POST',
@@ -535,12 +654,16 @@ const App: React.FC = () => {
         }),
       });
 
-      if (!response.ok) return;
+      if (!response.ok) {
+        speakWithBrowserFallback(text, currentPitch);
+        return;
+      }
       const data = await response.json();
       const base64Audio = data?.audioBase64;
-      if (!base64Audio) return;
-
-      const currentPitch = voicePitchRef.current || 1.0;
+      if (!base64Audio) {
+        speakWithBrowserFallback(text, currentPitch);
+        return;
+      }
 
       if (!outputAudioContextRef.current) {
         outputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
@@ -566,10 +689,13 @@ const App: React.FC = () => {
       } catch {
         const audio = new Audio(`data:${data?.mimeType || 'audio/wav'};base64,${base64Audio}`);
         audio.playbackRate = currentPitch;
-        audio.play().catch(() => {});
+        audio.play().catch(() => {
+          speakWithBrowserFallback(text, currentPitch);
+        });
       }
     } catch (e) {
-      console.error("TTS error", e);
+      console.warn("Server TTS unavailable, using Urdu/Roman-Urdu SpeechSynthesis fallback:", e);
+      speakWithBrowserFallback(text, currentPitch);
     }
   };
 
@@ -651,10 +777,11 @@ const App: React.FC = () => {
             voice: selectedVoice,
             systemInstruction:
               fullSystemInstruction +
-              ' Hamesha natural, friendly aur asaan Roman Urdu mein baat karein. Follow all 10 Roman Urdu rules strictly. When the user asks to set an alarm, use the setAlarm tool.',
+              ' Hamesha natural, friendly aur asaan Roman Urdu mein baat karein. Follow all 10 Roman Urdu rules strictly. When the user asks to set an alarm, use the setAlarm tool. When the user asks to switch or change the app theme or colors (e.g., Sunset Gold, Cyber Violet, Neural Aurora, Dark, Light, ILYAS Cyber, URFI Futuristic, Dynamic Mood, Time of Day), use the setTheme tool.',
             useSearch,
             useMaps,
             enableAlarmTool: true,
+            enableThemeTool: true,
           })
         );
       };
@@ -784,6 +911,36 @@ const App: React.FC = () => {
                     ],
                   });
                 }
+              } else if (call.name === 'setTheme') {
+                const args = (call.args || {}) as { themeId?: string };
+                const resolvedTheme = args.themeId ? resolveThemeIdFromText(args.themeId) : null;
+                if (resolvedTheme) {
+                  handleThemeChange(resolvedTheme, true);
+                  lastLiveThemeAtRef.current = Date.now();
+                  sessionWrapper.sendToolResponse({
+                    functionResponses: [
+                      {
+                        id: call.id,
+                        name: call.name,
+                        response: {
+                          result: `Theme successfully switched to ${THEMES[resolvedTheme].name}.`,
+                        },
+                      },
+                    ],
+                  });
+                } else {
+                  sessionWrapper.sendToolResponse({
+                    functionResponses: [
+                      {
+                        id: call.id,
+                        name: call.name,
+                        response: {
+                          error: `Unknown theme. Available themes: ${Object.values(THEMES).map((t) => t.name).join(', ')}.`,
+                        },
+                      },
+                    ],
+                  });
+                }
               }
             }
           }
@@ -792,6 +949,15 @@ const App: React.FC = () => {
             const text = message.serverContent?.inputTranscription?.text || '';
             liveInputRef.current += text;
             setCurrentInput(prev => prev + text);
+            setUrfiMood(prev =>
+              detectUrfiMood(liveOutputRef.current, {
+                userInput: liveInputRef.current,
+                assistantOutput: liveOutputRef.current,
+                recentMessages: transcriptions.slice(-4),
+                currentMood: prev,
+                isStreaming: true,
+              })
+            );
             if (isUrdu(text)) {
               setLanguage('ur');
             } else if (/[a-zA-Z]{3,}/.test(text)) {
@@ -803,7 +969,15 @@ const App: React.FC = () => {
             liveOutputRef.current += textChunk;
             setCurrentOutput(prev => {
               const updated = prev + textChunk;
-              setUrfiMood(detectUrfiMood(updated));
+              setUrfiMood(prevMood =>
+                detectUrfiMood(updated, {
+                  userInput: liveInputRef.current,
+                  assistantOutput: updated,
+                  recentMessages: transcriptions.slice(-4),
+                  currentMood: prevMood,
+                  isStreaming: true,
+                })
+              );
               return updated;
             });
           }
@@ -818,6 +992,13 @@ const App: React.FC = () => {
                 lastLiveAlarmAtRef.current = Date.now();
               }
             }
+            if (finalInput && Date.now() - lastLiveThemeAtRef.current > 4000) {
+              const fallbackTheme = parseThemeCommand(finalInput);
+              if (fallbackTheme.isThemeIntent && fallbackTheme.themeId) {
+                handleThemeChange(fallbackTheme.themeId, true);
+                lastLiveThemeAtRef.current = Date.now();
+              }
+            }
             if (finalInput || finalOutput) {
               setTranscriptions(prev => [
                 ...prev,
@@ -825,8 +1006,15 @@ const App: React.FC = () => {
                 ...(finalOutput ? [{ id: Date.now() + '-j', role: 'jarvis' as const, text: finalOutput, timestamp: Date.now() }] : []),
               ]);
             }
-            if (finalOutput) {
-              setUrfiMood(detectUrfiMood(finalOutput));
+            if (finalOutput || finalInput) {
+              setUrfiMood(prevMood =>
+                detectUrfiMood(finalOutput, {
+                  userInput: finalInput,
+                  assistantOutput: finalOutput,
+                  recentMessages: transcriptions.slice(-4),
+                  currentMood: prevMood,
+                })
+              );
             }
             liveInputRef.current = '';
             liveOutputRef.current = '';
@@ -865,16 +1053,21 @@ const App: React.FC = () => {
   };
 
   // Wake word detection trigger handler
-  const onWakeWordDetected = useCallback((phrase: string, _transcript: string) => {
+  const onWakeWordDetected = useCallback((phrase: string, transcript: string) => {
     setWakeNotification(`Trigger Phrase "${phrase}" Detected! Urfi Active...`);
     setTimeout(() => setWakeNotification(null), 4500);
+
+    const wakeTheme = parseThemeCommand(transcript);
+    if (wakeTheme.isThemeIntent && wakeTheme.themeId) {
+      handleThemeChange(wakeTheme.themeId, true);
+    }
 
     if (wakeWordConfig.autoConnectLive) {
       if (status === ConnectionStatus.DISCONNECTED || status === ConnectionStatus.ERROR) {
         connect();
       }
     }
-  }, [wakeWordConfig.autoConnectLive, status]);
+  }, [wakeWordConfig.autoConnectLive, status, handleThemeChange]);
 
   // Manage background local wake word listening
   useEffect(() => {
@@ -924,6 +1117,17 @@ const App: React.FC = () => {
     setTextInput('');
     setApiError(null);
 
+    // Immediately adapt Urfi's mood from trigger keywords in the user's input
+    if (userMsg) {
+      setUrfiMood((prev) =>
+        detectUrfiMood('', {
+          userInput: userMsg,
+          recentMessages: transcriptions.slice(-4),
+          currentMood: prev,
+        })
+      );
+    }
+
     // Handle local alarm commands directly (works online & offline)
     if (!analysisMedia && !editingImage && userMsg) {
       const parsedAlarm = parseAlarmCommand(userMsg);
@@ -940,7 +1144,14 @@ const App: React.FC = () => {
             ? `Alarm set for ${time12h} (${dateLbl}). You will receive a local alert notification when it rings.`
             : `Ji bilkul! Maine ${time12h} (${dateLbl}) ke liye alarm set kar diya hai. Waqt hone par aap ko local alert notification mil jayega.`;
 
-          setUrfiMood(detectUrfiMood(reply));
+          setUrfiMood((prev) =>
+            detectUrfiMood(reply, {
+              userInput: userMsg,
+              assistantOutput: reply,
+              recentMessages: transcriptions.slice(-4),
+              currentMood: prev,
+            })
+          );
           setTranscriptions((prev) => [
             ...prev,
             { id: `${Date.now()}-u`, role: 'user', text: userMsg, timestamp: Date.now() },
@@ -961,6 +1172,67 @@ const App: React.FC = () => {
           return;
         }
       }
+    }
+
+    // Handle natural-language theme switching commands (voice dictation & text)
+    if (!analysisMedia && !editingImage && userMsg) {
+      const parsedTheme = parseThemeCommand(userMsg);
+      if (parsedTheme.isThemeIntent) {
+        if (parsedTheme.themeId) {
+          handleThemeChange(parsedTheme.themeId, true);
+          const themeConfig = THEMES[parsedTheme.themeId];
+          const reply = wantsEnglishExplicitly
+            ? `Done! I've switched the app theme to ${themeConfig.name}.`
+            : `Ji bilkul! Maine app ka theme "${themeConfig.name}" par switch kar diya hai.`;
+          setUrfiMood((prev) =>
+            detectUrfiMood(reply, {
+              userInput: userMsg,
+              assistantOutput: reply,
+              recentMessages: transcriptions.slice(-4),
+              currentMood: prev,
+            })
+          );
+          setTranscriptions((prev) => [
+            ...prev,
+            { id: `${Date.now()}-u`, role: 'user', text: userMsg, timestamp: Date.now() },
+            { id: `${Date.now()}-j`, role: 'jarvis', text: reply, timestamp: Date.now() },
+          ]);
+          speakText(reply);
+          return;
+        } else if (parsedTheme.missingTheme) {
+          const available = Object.values(THEMES).map((t) => t.name).join(', ');
+          const askReply = wantsEnglishExplicitly
+            ? `Which theme would you like? You can choose from: ${available}.`
+            : `Aap kaunsa theme lagana chahte hain? Maujooda themes mein se chun sakte hain: ${available}.`;
+          setTranscriptions((prev) => [
+            ...prev,
+            { id: `${Date.now()}-u`, role: 'user', text: userMsg, timestamp: Date.now() },
+            { id: `${Date.now()}-j`, role: 'jarvis', text: askReply, timestamp: Date.now() },
+          ]);
+          speakText(askReply);
+          return;
+        }
+      }
+    }
+
+    // Handle local Google Drive workspace open intent
+    if (
+      !analysisMedia &&
+      !editingImage &&
+      userMsg &&
+      /^(open|show|kholo|khol|launch)?\s*(my\s+)?google\s+drive(\s+kholo|\s+files)?$/i.test(userMsg.trim())
+    ) {
+      setIsDriveOpen(true);
+      const reply = wantsEnglishExplicitly
+        ? 'Opening your Google Drive workspace now.'
+        : 'Ji bilkul! Main aap ka Google Drive workspace khol raha hoon.';
+      setTranscriptions((prev) => [
+        ...prev,
+        { id: `${Date.now()}-u`, role: 'user', text: userMsg, timestamp: Date.now() },
+        { id: `${Date.now()}-j`, role: 'jarvis', text: reply, timestamp: Date.now() },
+      ]);
+      speakText(reply);
+      return;
     }
 
     setIsGenerating(true);
@@ -1030,6 +1302,15 @@ const App: React.FC = () => {
             useSearch,
             onChunk: (accumulated) => {
               setCurrentOutput(accumulated);
+              setUrfiMood((prev) =>
+                detectUrfiMood(accumulated, {
+                  userInput: userMsg,
+                  assistantOutput: accumulated,
+                  recentMessages: transcriptions.slice(-4),
+                  currentMood: prev,
+                  isStreaming: true,
+                })
+              );
             },
           });
           jarvisMsg = streamRes.text || "Main aap ki baat samajh gayi hoon.";
@@ -1048,7 +1329,14 @@ const App: React.FC = () => {
         }
 
         setCurrentOutput(jarvisMsg);
-        setUrfiMood(detectUrfiMood(jarvisMsg));
+        setUrfiMood((prev) =>
+          detectUrfiMood(jarvisMsg, {
+            userInput: userMsg,
+            assistantOutput: jarvisMsg,
+            recentMessages: transcriptions.slice(-4),
+            currentMood: prev,
+          })
+        );
         setTranscriptions(prev => [
           ...prev,
           { id: Date.now() + '-u', role: 'user', text: userMsg, timestamp: Date.now() },
@@ -1473,6 +1761,19 @@ const App: React.FC = () => {
             )}
           </button>
 
+          {/* Google Drive Workspace Button */}
+          <button
+            id="google-drive-button"
+            onClick={() => setIsDriveOpen(true)}
+            className="p-2 transition-all rounded-full hover:bg-white/5 active:scale-95 text-slate-300 hover:text-[var(--theme-primary)] relative"
+            title={isDriveConnected ? 'Google Drive (Connected)' : 'Open Google Drive'}
+          >
+            <HardDrive className="w-4 h-4 md:w-5 md:h-5" />
+            {isDriveConnected && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+            )}
+          </button>
+
           <button 
             id="settings-modal-button"
             onClick={() => setIsSettingsOpen(!isSettingsOpen)} 
@@ -1538,6 +1839,22 @@ const App: React.FC = () => {
         </div>
       )}
 
+      {/* Voice / Command Theme Switch Confirmation Toast */}
+      {themeToast && (
+        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-slate-950/95 border border-[var(--theme-border)] text-slate-100 text-xs shadow-2xl backdrop-blur-xl animate-in zoom-in-95 duration-200">
+          <Palette className="w-4 h-4 shrink-0" style={{ color: themeToast.color }} />
+          <span className="font-mono font-semibold">Theme switched to {themeToast.themeName}</span>
+          <button
+            type="button"
+            onClick={() => setThemeToast(null)}
+            className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+            aria-label="Dismiss theme toast"
+          >
+            <XIcon />
+          </button>
+        </div>
+      )}
+
       {/* Mode / Grounding Controls */}
       <div className="absolute top-20 left-1/2 -translate-x-1/2 z-20 flex gap-2 md:gap-4 p-1.5 md:p-2 rounded-full glass-panel scale-90 md:scale-100 transition-all border border-[var(--theme-border)] max-w-[95vw] overflow-x-auto no-scrollbar">
         <button onClick={() => { setUseSearch(!useSearch); disconnect(); }} className={`p-2 rounded-full transition-all shrink-0 ${useSearch ? 'text-slate-950 shadow-lg' : 'text-slate-400 hover:text-[var(--theme-primary)]'}`} style={useSearch ? { backgroundColor: THEMES[currentTheme].primaryColor, boxShadow: `0 0 12px ${THEMES[currentTheme].glowColor}` } : undefined} title="Web Search"><SearchIcon /></button>
@@ -1570,7 +1887,14 @@ const App: React.FC = () => {
           </div>
         )}
         <div className="relative group cursor-pointer" onClick={() => status === ConnectionStatus.DISCONNECTED && connect()}>
-          <NeuralCore isActive={status === ConnectionStatus.CONNECTED} status={status} audioLevel={audioLevel} theme={currentTheme} />
+          <NeuralCore
+            isActive={status === ConnectionStatus.CONNECTED}
+            status={status}
+            audioLevel={audioLevel}
+            theme={currentTheme}
+            mood={urfiMood}
+            mode={isGenerating ? 'thinking' : undefined}
+          />
           {status === ConnectionStatus.CONNECTED && (
             <div 
               className="absolute inset-[-20px] md:inset-[-40px] rounded-full border animate-pulse-slow opacity-50 transition-colors duration-500" 
@@ -1880,6 +2204,15 @@ const App: React.FC = () => {
               </div>
             </section>
 
+            {/* Google Drive Integration Section */}
+            <GoogleDriveSettingsSection
+              onOpenDriveModal={() => {
+                setIsSettingsOpen(false);
+                setIsDriveOpen(true);
+              }}
+              currentTheme={currentTheme}
+            />
+
             {/* Data Backup & Restore Section */}
             <BackupRestoreSection
               notes={notes}
@@ -2037,6 +2370,31 @@ const App: React.FC = () => {
         </div>
       )}
 
+      {/* Google Drive Workspace Modal */}
+      <GoogleDriveModal
+        isOpen={isDriveOpen}
+        onClose={() => setIsDriveOpen(false)}
+        currentTheme={currentTheme}
+        notes={notes}
+        tasks={tasks}
+        alarms={alarms}
+        onRestoreBackup={handleRestoreData}
+        profile={{
+          name: 'Ilyas',
+          language: language === 'ur' ? 'ur' : 'en',
+          voice: selectedVoice,
+          theme: currentTheme,
+          favoriteTopics: [],
+        }}
+        onUrfiMessage={(userText, assistantText) =>
+          setTranscriptions((prev) => [
+            ...prev,
+            { id: `${Date.now()}-u`, role: 'user', text: userText, timestamp: Date.now() },
+            { id: `${Date.now()}-j`, role: 'jarvis', text: assistantText, timestamp: Date.now() },
+          ])
+        }
+      />
+
       <footer className="p-4 md:p-10 flex flex-col items-center gap-4 md:gap-6 z-20 w-full bg-slate-950/60 backdrop-blur-lg border-t border-cyan-500/5">
         {/* Analysis Context UI */}
         {analysisMedia && (
@@ -2097,7 +2455,7 @@ const App: React.FC = () => {
               value={textInput} 
               onChange={(e) => setTextInput(e.target.value)} 
               onKeyDown={(e) => e.key === 'Enter' && handleTextSubmit()} 
-              placeholder={editingImage ? "Transformation parameters..." : analysisMedia ? "Ask about this media..." : 'Query Urfi or say "Set an alarm for 7:30 AM"...'} 
+              placeholder={editingImage ? "Transformation parameters..." : analysisMedia ? "Ask about this media..." : 'Listen for Urfi...'}
               className="flex-1 bg-transparent border-none outline-none text-xs md:text-sm text-slate-100 placeholder:text-slate-500 font-mono" 
             />
             {isLocalSpeechRecognitionSupported() && (
@@ -2142,8 +2500,8 @@ const App: React.FC = () => {
                     ? 'bg-rose-500 text-white animate-pulse'
                     : 'text-slate-400 hover:text-[var(--theme-primary)] hover:bg-white/5'
                 }`}
-                title="Dictate command (e.g. 'Set an alarm for 7:30 AM')"
-                aria-label="Quick voice command"
+                title="Listen for Urfi"
+                aria-label="Listen for Urfi"
               >
                 <Mic className="w-4 h-4" />
               </button>

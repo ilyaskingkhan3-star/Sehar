@@ -1,4 +1,12 @@
 import { UserLanguage, TTSEngineMode, TTSState } from '../types';
+import {
+  computePhoneticProsody,
+  detectSpeechScript,
+  getVoicesReady,
+  preparePhoneticSpeechText,
+  selectOptimalBrowserVoice,
+  splitIntoSpeechChunks,
+} from './urduPhonetics';
 
 export interface TTSOptions {
   messageId?: string;
@@ -84,6 +92,7 @@ class TTSEngine {
   // Browser speech synthesis fallback tracker
   private currentUtterance: SpeechSynthesisUtterance | null = null;
   private keepAliveTimer: any = null;
+  private browserPlaybackToken: number = 0;
 
   constructor() {
     this.loadStoredSettings();
@@ -301,8 +310,9 @@ class TTSEngine {
       }
     }
 
-    // AI Natural Voice Synthesis (Gemini 3.8 Flash Lite TTS)
-    if (effectiveMode === 'gemini' || effectiveMode === 'auto') {
+    // AI Natural Voice Synthesis (Gemini TTS) when online; fast-fallback to Browser SpeechSynthesis if offline
+    const isBrowserOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    if ((effectiveMode === 'gemini' || effectiveMode === 'auto') && isBrowserOnline) {
       try {
         const audioUrl = await this.synthesizeWithGemini(clean, effectiveVoice, options.language);
         if (audioUrl) {
@@ -464,7 +474,7 @@ class TTSEngine {
   }
 
   /**
-   * Speaks via browser SpeechSynthesis as fallback.
+   * Speaks via browser SpeechSynthesis as primary fallback optimized for Urdu & Roman Urdu phonetics.
    */
   private speakViaBrowser(text: string, options: TTSOptions) {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -472,72 +482,98 @@ class TTSEngine {
       return;
     }
 
+    this.browserPlaybackToken += 1;
+    const activeToken = this.browserPlaybackToken;
+
     try {
       window.speechSynthesis.cancel();
     } catch (_) {}
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    this.currentUtterance = utterance;
-
-    utterance.rate = Math.max(0.6, Math.min(1.6, options.rate || this.speechRate));
-    utterance.pitch = Math.max(0.5, Math.min(1.5, options.pitch || this.voicePitch));
-    utterance.volume = this.volume;
-
-    const voices = window.speechSynthesis.getVoices();
-    const isUrduScript = /[\u0600-\u06FF]/.test(text);
-
-    // Smart voice selection matching female Pakistani / South Asian profile
-    const femalePakVoice = voices.find(v => 
-      (v.lang === 'en-PK' || v.lang.startsWith('en-PK') || v.name.toLowerCase().includes('pakistan')) &&
-      (v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('woman') || v.name.toLowerCase().includes('uzma'))
-    );
-    const urduVoice = voices.find(v => v.lang.startsWith('ur') || v.lang.includes('PK'));
-    const femaleIndianVoice = voices.find(v => 
-      v.lang.startsWith('hi') || (v.lang.includes('IN') && (v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('heera') || v.name.toLowerCase().includes('swara') || v.name.toLowerCase().includes('priya')))
-    );
-    const naturalFemaleVoice = voices.find(v => 
-      v.lang.startsWith('en') && (v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('zira') || v.name.toLowerCase().includes('samantha') || v.name.toLowerCase().includes('jenny'))
+    const script = detectSpeechScript(text, options.language || 'roman-ur');
+    const prosody = computePhoneticProsody(
+      script,
+      options.rate || this.speechRate,
+      options.pitch || this.voicePitch
     );
 
-    if (isUrduScript) {
-      if (urduVoice) utterance.voice = urduVoice;
-      else if (femalePakVoice) utterance.voice = femalePakVoice;
-      utterance.lang = 'ur-PK';
-    } else {
-      if (femalePakVoice) utterance.voice = femalePakVoice;
-      else if (femaleIndianVoice) utterance.voice = femaleIndianVoice;
-      else if (naturalFemaleVoice) utterance.voice = naturalFemaleVoice;
-      utterance.lang = 'en-PK';
-    }
+    const startChunkedSpeech = async () => {
+      const voices = await getVoicesReady(220);
+      if (activeToken !== this.browserPlaybackToken) return;
 
-    utterance.onstart = () => {
-      this.startKeepAlive();
-      this.startSimulatedAudioAnalysis();
-      this.updateState({ isSpeaking: true, isPaused: false });
+      const chosenVoice = selectOptimalBrowserVoice(voices, script, options.voice);
+      const { spokenText, utteranceLang } = preparePhoneticSpeechText(
+        text,
+        script,
+        chosenVoice?.lang
+      );
+
+      const chunks = splitIntoSpeechChunks(spokenText, 175);
+      if (chunks.length === 0) {
+        if (options.onEnd) options.onEnd();
+        return;
+      }
+
+      let chunkIndex = 0;
+      const speakNextChunk = () => {
+        if (activeToken !== this.browserPlaybackToken) return;
+        if (chunkIndex >= chunks.length) {
+          this.stopKeepAlive();
+          this.stopAudioAnalysis();
+          this.currentUtterance = null;
+          if (options.onEnd) options.onEnd();
+          return;
+        }
+
+        const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
+        this.currentUtterance = utterance;
+        utterance.rate = prosody.rate;
+        utterance.pitch = prosody.pitch;
+        utterance.volume = this.volume;
+        utterance.lang = utteranceLang;
+        if (chosenVoice) {
+          utterance.voice = chosenVoice;
+        }
+
+        utterance.onstart = () => {
+          if (activeToken !== this.browserPlaybackToken) return;
+          if (chunkIndex === 0) {
+            this.startKeepAlive();
+            this.startSimulatedAudioAnalysis();
+          }
+          this.updateState({ isSpeaking: true, isPaused: false });
+        };
+
+        utterance.onend = () => {
+          if (activeToken !== this.browserPlaybackToken) return;
+          chunkIndex += 1;
+          speakNextChunk();
+        };
+
+        utterance.onerror = (e) => {
+          if (activeToken !== this.browserPlaybackToken) return;
+          this.stopKeepAlive();
+          this.stopAudioAnalysis();
+          this.currentUtterance = null;
+          if (options.onError) options.onError(e);
+          else if (options.onEnd) options.onEnd();
+        };
+
+        try {
+          window.speechSynthesis.speak(utterance);
+        } catch (e) {
+          console.warn('window.speechSynthesis.speak failed', e);
+          this.stopKeepAlive();
+          this.stopAudioAnalysis();
+          this.currentUtterance = null;
+          if (options.onError) options.onError(e);
+          else if (options.onEnd) options.onEnd();
+        }
+      };
+
+      speakNextChunk();
     };
 
-    utterance.onend = () => {
-      this.stopKeepAlive();
-      this.stopAudioAnalysis();
-      this.currentUtterance = null;
-      if (options.onEnd) options.onEnd();
-    };
-
-    utterance.onerror = (e) => {
-      this.stopKeepAlive();
-      this.stopAudioAnalysis();
-      this.currentUtterance = null;
-      if (options.onError) options.onError(e);
-      else if (options.onEnd) options.onEnd();
-    };
-
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch (e) {
-      console.warn('window.speechSynthesis.speak failed', e);
-      if (options.onError) options.onError(e);
-      else if (options.onEnd) options.onEnd();
-    }
+    void startChunkedSpeech();
   }
 
   private startKeepAlive() {
@@ -627,6 +663,7 @@ class TTSEngine {
    * Stops any currently active speech playback and resets state.
    */
   public stop(): void {
+    this.browserPlaybackToken += 1;
     this.stopKeepAlive();
     this.stopAudioAnalysis();
 

@@ -688,6 +688,81 @@
   will-change: transform, opacity;
 }
 
+/* ============================================================
+   NeuralCore Dynamic Mood Color-Shifting & Ambient Particles
+   ============================================================ */
+
+@keyframes neuralAuroraDrift {
+  0% {
+    transform: rotate(0deg) scale(0.96);
+    opacity: 0.62;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+    opacity: 0.88;
+  }
+  100% {
+    transform: rotate(360deg) scale(0.96);
+    opacity: 0.62;
+  }
+}
+
+@keyframes neuralAuroraCounterDrift {
+  0% {
+    transform: rotate(360deg) scale(1.04);
+    opacity: 0.45;
+  }
+  50% {
+    transform: rotate(180deg) scale(0.94);
+    opacity: 0.72;
+  }
+  100% {
+    transform: rotate(0deg) scale(1.04);
+    opacity: 0.45;
+  }
+}
+
+@keyframes neuralParticleFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  33% {
+    transform: translate3d(var(--np-dx, 4px), var(--np-dy, -6px), 0) scale(1.15);
+  }
+  66% {
+    transform: translate3d(calc(var(--np-dx, 4px) * -0.7), calc(var(--np-dy, -6px) * 0.5), 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+}
+
+@keyframes neuralParticleTwinkle {
+  0%, 100% {
+    opacity: var(--np-min-op, 0.22);
+  }
+  50% {
+    opacity: var(--np-max-op, 0.78);
+  }
+}
+
+.neural-aurora-drift {
+  animation: neuralAuroraDrift var(--nc-drift-duration, 16s) linear infinite;
+  will-change: transform, opacity;
+}
+
+.neural-aurora-counter-drift {
+  animation: neuralAuroraCounterDrift var(--nc-counter-duration, 22s) linear infinite;
+  will-change: transform, opacity;
+}
+
+.neural-bg-particle {
+  animation:
+    neuralParticleFloat var(--np-float-dur, 7s) ease-in-out infinite,
+    neuralParticleTwinkle var(--np-twinkle-dur, 4.5s) ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .neural-core-wave-spin,
   .neural-core-speak-ripple,
@@ -695,7 +770,11 @@
   .neural-concerned-glow-ring,
   .neural-core-mood-ripple,
   .neural-mood-holo-badge,
+  .neural-aurora-drift,
+  .neural-aurora-counter-drift,
+  .neural-bg-particle,
   .animate-pulse-slow {
     animation: none !important;
   }
 }
+

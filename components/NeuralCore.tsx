@@ -7,104 +7,134 @@ export type NeuralCoreMode = 'idle' | 'listening' | 'thinking' | 'speaking';
 export interface MoodVisualEffect {
   primary: string;
   secondary: string;
+  accent: string;
   glow: string;
   cssClass: string;
   label: string;
   romanUrdu: string;
   effectName: string;
   rippleColor: string;
+  driftDurationSec: number;
+  particleIntensity: number;
 }
 
 export const URFI_MOOD_EFFECTS: Record<UrfiMoodType, MoodVisualEffect> = {
   focused: {
     primary: '#3b82f6', // Calm Blue
     secondary: '#1d4ed8',
+    accent: '#38bdf8',
     glow: 'rgba(59, 130, 246, 0.75)',
     cssClass: 'neural-mood-focused',
     label: 'Focused',
     romanUrdu: 'Pur-Azm',
     effectName: 'Calm Blue Shift',
     rippleColor: '#3b82f6',
+    driftDurationSec: 18,
+    particleIntensity: 0.72,
   },
   empathetic: {
     primary: '#f59e0b', // Warm Amber
     secondary: '#d97706',
+    accent: '#fb7185',
     glow: 'rgba(245, 158, 11, 0.8)',
     cssClass: 'neural-mood-empathetic',
     label: 'Empathetic',
     romanUrdu: 'Hamdardana',
     effectName: 'Warm Amber Pulse',
     rippleColor: '#f59e0b',
+    driftDurationSec: 16,
+    particleIntensity: 0.82,
   },
   creative: {
     primary: '#f59e0b',
     secondary: '#ec4899',
+    accent: '#a855f7',
     glow: 'rgba(245, 158, 11, 0.75)',
     cssClass: 'neural-mood-creative',
     label: 'Creative',
     romanUrdu: 'Takhleeqi',
     effectName: 'Golden Prismatic Flare',
     rippleColor: '#fbbf24',
+    driftDurationSec: 11,
+    particleIntensity: 0.95,
   },
   analytical: {
     primary: '#06b6d4', // Laser Cyan
     secondary: '#0284c7',
+    accent: '#2dd4bf',
     glow: 'rgba(6, 182, 212, 0.75)',
     cssClass: 'neural-mood-analytical',
     label: 'Analytical',
     romanUrdu: 'Tajziyati',
     effectName: 'Precision Cyan Scan',
     rippleColor: '#06b6d4',
+    driftDurationSec: 13,
+    particleIntensity: 0.78,
   },
   cheerful: {
     primary: '#10b981', // Emerald
     secondary: '#059669',
+    accent: '#34d399',
     glow: 'rgba(16, 185, 129, 0.75)',
     cssClass: 'neural-mood-cheerful',
     label: 'Cheerful',
     romanUrdu: 'Khush-Gawaar',
     effectName: 'Emerald Bloom',
     rippleColor: '#10b981',
+    driftDurationSec: 12,
+    particleIntensity: 0.92,
   },
   happy: {
     primary: '#10b981',
     secondary: '#059669',
+    accent: '#6ee7b7',
     glow: 'rgba(16, 185, 129, 0.75)',
     cssClass: 'neural-mood-happy',
     label: 'Happy',
     romanUrdu: 'Khush',
     effectName: 'Emerald Bloom',
     rippleColor: '#10b981',
+    driftDurationSec: 12,
+    particleIntensity: 0.92,
   },
   serene: {
     primary: '#14b8a6', // Tranquil Teal
     secondary: '#0f766e',
+    accent: '#5eead4',
     glow: 'rgba(20, 184, 166, 0.7)',
     cssClass: 'neural-mood-serene',
     label: 'Serene',
     romanUrdu: 'Pursukoon',
     effectName: 'Tranquil Teal Tide',
     rippleColor: '#14b8a6',
+    driftDurationSec: 24,
+    particleIntensity: 0.65,
   },
   concerned: {
     primary: '#f43f5e', // Rose
     secondary: '#be123c',
+    accent: '#fb923c',
     glow: 'rgba(244, 63, 94, 0.75)',
     cssClass: 'neural-mood-concerned',
     label: 'Concerned',
     romanUrdu: 'Fikarmand',
     effectName: 'Protective Rose Pulse',
     rippleColor: '#f43f5e',
+    driftDurationSec: 14,
+    particleIntensity: 0.85,
   },
   neutral: {
     primary: '#0ea5e9', // Sky Blue
     secondary: '#6366f1',
+    accent: '#22d3ee',
     glow: 'rgba(14, 165, 233, 0.65)',
     cssClass: 'neural-mood-neutral',
     label: 'Neutral',
     romanUrdu: 'Mutawazan',
     effectName: 'Harmonic Equilibrium',
     rippleColor: '#0ea5e9',
+    driftDurationSec: 20,
+    particleIntensity: 0.68,
   },
 };
 
@@ -166,6 +196,7 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
     : hasEmotionalFeedbackGlow
     ? (isCheerful ? '#059669' : '#be123c')
     : (mood ? moodEffect.secondary : defaultSecondaryColor);
+  const accentColor = mood ? moodEffect.accent : defaultSecondaryColor;
   const glowColor = hasEmotionalFeedbackGlow 
     ? (isCheerful ? 'rgba(16, 185, 129, 0.75)' : 'rgba(244, 63, 94, 0.75)') 
     : moodEffect.glow;
@@ -192,6 +223,12 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
   const nucleusScale = 1 + normalizedLevel * (isSpeakingMode ? 0.28 : 0.12);
   const vocalArcScale = 1 + normalizedLevel * (isSpeakingMode ? 0.34 : 0.16);
 
+  // Mood-reactive drift pace accelerates gently when speaking or thinking
+  const driftDuration = Math.max(
+    6,
+    moodEffect.driftDurationSec * (isSpeakingMode ? 0.65 : computedMode === 'thinking' ? 0.75 : 1)
+  );
+
   // Precompute static orbital particle geometry once
   const orbitalParticles = useMemo(() => {
     const angles = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -207,14 +244,43 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
     });
   }, []);
 
+  // Precompute subtle ambient background particle constellation (deterministic layout)
+  const ambientParticles = useMemo(() => {
+    return Array.from({ length: 20 }, (_, i) => {
+      const goldenAngle = i * 137.508;
+      const rad = (goldenAngle * Math.PI) / 180;
+      const radiusPct = 24 + ((i * 19) % 24); // 24%..47% from center
+      const xPct = 50 + radiusPct * Math.cos(rad);
+      const yPct = 50 + radiusPct * Math.sin(rad);
+      const dx = Math.round(Math.cos(rad + 0.8) * (4 + (i % 4) * 2));
+      const dy = Math.round(Math.sin(rad + 0.8) * (4 + ((i + 2) % 4) * 2));
+      const sizePx = 2 + (i % 3) * 1.1;
+      const toneIndex = i % 3; // 0: primary, 1: secondary, 2: accent
+      return {
+        id: i,
+        left: `${xPct.toFixed(1)}%`,
+        top: `${yPct.toFixed(1)}%`,
+        sizePx,
+        dx: `${dx}px`,
+        dy: `${dy}px`,
+        floatDur: `${(5.5 + (i % 5) * 1.4).toFixed(1)}s`,
+        twinkleDur: `${(3.2 + (i % 4) * 1.1).toFixed(1)}s`,
+        delay: `${-((i * 0.65) % 5).toFixed(2)}s`,
+        toneIndex,
+      };
+    });
+  }, []);
+
   return (
     <div 
       className={`relative w-56 h-56 sm:w-64 sm:h-64 md:w-80 md:h-80 flex items-center justify-center select-none ${isMoodShifting ? moodEffect.cssClass : ''} ${className}`}
       role="img"
       aria-label={`Urfi Neural Core: ${computedMode}, Mood: ${moodEffect.label}`}
       style={{
-        transition: 'filter 0.6s ease, transform 0.6s ease',
+        transition: 'filter 0.7s ease, transform 0.6s ease',
         '--nc-audio': String(normalizedLevel),
+        '--nc-drift-duration': `${driftDuration.toFixed(1)}s`,
+        '--nc-counter-duration': `${(driftDuration * 1.4).toFixed(1)}s`,
       } as React.CSSProperties}
     >
       {/* Dynamic Holographic Mood Shift Badge */}
@@ -307,6 +373,73 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
         </>
       )}
 
+      {/* 0. Mood-Adaptive Color-Shifting Background Aurora Field */}
+      <div
+        className="absolute -inset-6 sm:-inset-8 rounded-full pointer-events-none overflow-hidden z-0"
+        style={{
+          maskImage: 'radial-gradient(circle, black 35%, transparent 74%)',
+          WebkitMaskImage: 'radial-gradient(circle, black 35%, transparent 74%)',
+          opacity: Math.min(0.95, 0.45 + moodEffect.particleIntensity * 0.25 + normalizedLevel * 0.3),
+          transition: 'opacity 600ms ease',
+        }}
+      >
+        <div
+          className="absolute inset-0 rounded-full neural-aurora-drift"
+          style={{
+            background: `conic-gradient(from 0deg at 50% 50%, ${primaryColor}36, ${violetColor}2e, ${accentColor}38, ${primaryColor}36)`,
+            filter: 'blur(26px)',
+            transition: 'background 900ms ease',
+          }}
+        />
+        <div
+          className="absolute inset-4 rounded-full neural-aurora-counter-drift"
+          style={{
+            background: `radial-gradient(circle at 30% 35%, ${accentColor}30 0%, transparent 55%), radial-gradient(circle at 72% 68%, ${violetColor}2c 0%, transparent 58%)`,
+            filter: 'blur(18px)',
+            transition: 'background 900ms ease',
+          }}
+        />
+      </div>
+
+      {/* 0b. Subtle Mood-Responsive Background Particle Field */}
+      <div
+        className="absolute -inset-4 sm:-inset-6 rounded-full pointer-events-none z-0"
+        style={{
+          transform: `scale(${1 + normalizedLevel * 0.14})`,
+          transition: 'transform 140ms cubic-bezier(0.16, 1, 0.3, 1)',
+          willChange: 'transform',
+        }}
+      >
+        {ambientParticles.map((p) => {
+          const particleColor =
+            p.toneIndex === 0 ? primaryColor : p.toneIndex === 1 ? violetColor : accentColor;
+          const minOp = (0.14 + moodEffect.particleIntensity * 0.14).toFixed(2);
+          const maxOp = Math.min(0.92, 0.42 + moodEffect.particleIntensity * 0.32 + normalizedLevel * 0.25).toFixed(2);
+          return (
+            <span
+              key={p.id}
+              className="absolute rounded-full neural-bg-particle"
+              style={{
+                left: p.left,
+                top: p.top,
+                width: `${p.sizePx}px`,
+                height: `${p.sizePx}px`,
+                backgroundColor: particleColor,
+                boxShadow: `0 0 ${p.sizePx * 3.5}px ${particleColor}`,
+                transition: 'background-color 750ms ease, box-shadow 750ms ease',
+                animationDelay: p.delay,
+                '--np-dx': p.dx,
+                '--np-dy': p.dy,
+                '--np-float-dur': p.floatDur,
+                '--np-twinkle-dur': p.twinkleDur,
+                '--np-min-op': minOp,
+                '--np-max-op': maxOp,
+              } as React.CSSProperties}
+            />
+          );
+        })}
+      </div>
+
       {/* 1. Deep Atmospheric Ambient Glow with Mood Color Adaptability (GPU transform/opacity only) */}
       <div 
         className="absolute inset-0 rounded-full pointer-events-none"
@@ -323,7 +456,7 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
             : hasEmotionalFeedbackGlow
             ? 0.65
             : 0.45,
-          transition: 'transform 95ms cubic-bezier(0.16, 1, 0.3, 1), opacity 120ms ease-out',
+          transition: 'transform 95ms cubic-bezier(0.16, 1, 0.3, 1), opacity 120ms ease-out, background 700ms ease, box-shadow 700ms ease',
           willChange: 'transform, opacity',
           boxShadow: isMoodShifting 
             ? `0 0 45px ${glowColor}` 
@@ -370,15 +503,15 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
           {/* Radial Gradient for the Core */}
           <radialGradient id="auroraCoreGradient" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-            <stop offset="25%" stopColor={primaryColor} stopOpacity="0.9" />
-            <stop offset="65%" stopColor={violetColor} stopOpacity="0.65" />
+            <stop offset="25%" stopColor={primaryColor} stopOpacity="0.9" style={{ transition: 'stop-color 700ms ease' }} />
+            <stop offset="65%" stopColor={violetColor} stopOpacity="0.65" style={{ transition: 'stop-color 700ms ease' }} />
             <stop offset="100%" stopColor="transparent" stopOpacity="0" />
           </radialGradient>
 
           {/* Secondary Soft Ambient Gradient */}
           <radialGradient id="auroraVioletAura" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor={violetColor} stopOpacity="0.45" />
-            <stop offset="60%" stopColor={primaryColor} stopOpacity="0.2" />
+            <stop offset="0%" stopColor={violetColor} stopOpacity="0.45" style={{ transition: 'stop-color 700ms ease' }} />
+            <stop offset="55%" stopColor={accentColor} stopOpacity="0.24" style={{ transition: 'stop-color 700ms ease' }} />
             <stop offset="100%" stopColor="transparent" stopOpacity="0" />
           </radialGradient>
 
