@@ -92,13 +92,67 @@ class TTSEngine {
   // Browser speech synthesis fallback tracker
   private currentUtterance: SpeechSynthesisUtterance | null = null;
   private keepAliveTimer: any = null;
+  private chunkWatchdogTimer: any = null;
   private browserPlaybackToken: number = 0;
+  private audioUnlocked = false;
 
   constructor() {
     this.loadStoredSettings();
     if (typeof window !== 'undefined') {
       this.initAudioElement();
     }
+  }
+
+  /**
+   * Unlocks HTMLAudioElement & AudioContext inside a direct user click/tap gesture
+   * so asynchronous AI TTS playback is allowed on Android Chrome and iOS Safari.
+   */
+  public unlockAudio(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      this.initAudioElement();
+      if (this.audioElement && !this.audioUnlocked) {
+        // Minimal valid silent WAV (44 bytes)
+        const silentWav =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const prevVol = this.audioElement.volume;
+        this.audioElement.volume = 0;
+        this.audioElement.src = silentWav;
+        const p = this.audioElement.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            try {
+              this.audioElement?.pause();
+              if (this.audioElement) {
+                this.audioElement.currentTime = 0;
+                this.audioElement.volume = prevVol || this.volume;
+              }
+              this.audioUnlocked = true;
+            } catch (_) {}
+          }).catch(() => {
+            if (this.audioElement) {
+              this.audioElement.volume = prevVol || this.volume;
+            }
+          });
+        }
+      }
+
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtx) {
+        if (!this.audioContext || this.audioContext.state === 'closed') {
+          this.audioContext = new AudioCtx();
+        }
+        if (this.audioContext.state === 'suspended') {
+          this.audioContext.resume().catch(() => {});
+        }
+      }
+
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.getVoices();
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   private loadStoredSettings() {
@@ -136,20 +190,32 @@ class TTSEngine {
     if (!this.audioElement) {
       this.audioElement = new Audio();
       this.audioElement.preload = 'auto';
+      (this.audioElement as any).playsInline = true;
       
       this.audioElement.onplay = () => {
-        this.updateState({ isSpeaking: true, isPaused: false });
-        this.startAudioAnalysis();
+        if (this.audioElement && this.audioElement.src && !this.audioElement.src.startsWith('data:audio/wav;base64,UklGRig')) {
+          this.updateState({ isSpeaking: true, isPaused: false });
+          this.startAudioAnalysis();
+        }
       };
 
       this.audioElement.onpause = () => {
-        if (this.audioElement && this.audioElement.currentTime < this.audioElement.duration && !this.audioElement.ended) {
+        if (
+          this.audioElement &&
+          this.audioElement.src &&
+          !this.audioElement.src.startsWith('data:audio/wav;base64,UklGRig') &&
+          this.audioElement.currentTime < this.audioElement.duration &&
+          !this.audioElement.ended
+        ) {
           this.updateState({ isPaused: true, isSpeaking: false });
         }
         this.stopAudioAnalysis();
       };
 
       this.audioElement.onended = () => {
+        if (this.audioElement && this.audioElement.src?.startsWith('data:audio/wav;base64,UklGRig')) {
+          return;
+        }
         this.updateState({
           isSpeaking: false,
           isPaused: false,
@@ -162,6 +228,9 @@ class TTSEngine {
       };
 
       this.audioElement.onerror = (e) => {
+        if (this.audioElement && this.audioElement.src?.startsWith('data:audio/wav;base64,UklGRig')) {
+          return;
+        }
         console.warn('TTS Audio element error:', e);
         this.updateState({
           isSpeaking: false,
@@ -389,8 +458,8 @@ class TTSEngine {
   ): Promise<string> {
     const isUrduScript = /[\u0600-\u06FF]/.test(text);
     const stylePrompt = isUrduScript || language === 'ur'
-      ? 'A natural, articulate, warm, and crystal-clear female Pakistani Urdu voice with proper enunciation and respectful feminine diction.'
-      : 'A natural, warm, articulate female Pakistani English and Roman Urdu voice with clean consonants, clear vowels, and polite cadence.';
+      ? 'A crystal-clear, soft, warm, and natural female Pakistani Urdu voice with clean enunciation, gentle feminine grace, and respectful womanly diction. Strictly female voice.'
+      : 'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Roman Urdu and Pakistani English with clean consonants, clear vowels, and gentle feminine cadence. Strictly female voice.';
 
     const response = await fetch('/api/tts', {
       method: 'POST',
@@ -515,6 +584,7 @@ class TTSEngine {
 
       let chunkIndex = 0;
       const speakNextChunk = () => {
+        this.stopChunkWatchdog();
         if (activeToken !== this.browserPlaybackToken) return;
         if (chunkIndex >= chunks.length) {
           this.stopKeepAlive();
@@ -524,7 +594,8 @@ class TTSEngine {
           return;
         }
 
-        const utterance = new SpeechSynthesisUtterance(chunks[chunkIndex]);
+        const chunkText = chunks[chunkIndex];
+        const utterance = new SpeechSynthesisUtterance(chunkText);
         this.currentUtterance = utterance;
         utterance.rate = prosody.rate;
         utterance.pitch = prosody.pitch;
@@ -534,6 +605,18 @@ class TTSEngine {
           utterance.voice = chosenVoice;
         }
 
+        const armWatchdog = () => {
+          this.stopChunkWatchdog();
+          // Failsafe for Android Chrome when speechSynthesis.onend silently drops
+          const estMs = Math.max(5500, Math.min(28000, chunkText.length * 110));
+          this.chunkWatchdogTimer = setTimeout(() => {
+            if (activeToken !== this.browserPlaybackToken) return;
+            console.warn('SpeechSynthesis chunk watchdog triggered, advancing cleanly.');
+            chunkIndex += 1;
+            speakNextChunk();
+          }, estMs);
+        };
+
         utterance.onstart = () => {
           if (activeToken !== this.browserPlaybackToken) return;
           if (chunkIndex === 0) {
@@ -541,15 +624,18 @@ class TTSEngine {
             this.startSimulatedAudioAnalysis();
           }
           this.updateState({ isSpeaking: true, isPaused: false });
+          armWatchdog();
         };
 
         utterance.onend = () => {
+          this.stopChunkWatchdog();
           if (activeToken !== this.browserPlaybackToken) return;
           chunkIndex += 1;
           speakNextChunk();
         };
 
         utterance.onerror = (e) => {
+          this.stopChunkWatchdog();
           if (activeToken !== this.browserPlaybackToken) return;
           this.stopKeepAlive();
           this.stopAudioAnalysis();
@@ -559,8 +645,10 @@ class TTSEngine {
         };
 
         try {
+          armWatchdog();
           window.speechSynthesis.speak(utterance);
         } catch (e) {
+          this.stopChunkWatchdog();
           console.warn('window.speechSynthesis.speak failed', e);
           this.stopKeepAlive();
           this.stopAudioAnalysis();
@@ -574,6 +662,13 @@ class TTSEngine {
     };
 
     void startChunkedSpeech();
+  }
+
+  private stopChunkWatchdog() {
+    if (this.chunkWatchdogTimer) {
+      clearTimeout(this.chunkWatchdogTimer);
+      this.chunkWatchdogTimer = null;
+    }
   }
 
   private startKeepAlive() {
@@ -664,6 +759,7 @@ class TTSEngine {
    */
   public stop(): void {
     this.browserPlaybackToken += 1;
+    this.stopChunkWatchdog();
     this.stopKeepAlive();
     this.stopAudioAnalysis();
 

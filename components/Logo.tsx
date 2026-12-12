@@ -8,17 +8,11 @@ interface LogoProps {
   theme?: ThemeId;
 }
 
-const Logo: React.FC<LogoProps> = ({ className = "", size = 40, theme = 'neon-cyan' }) => {
-  const themeConfig = THEMES[theme] || THEMES['neon-cyan'];
+const Logo: React.FC<LogoProps> = ({ className = "", size = 40, theme = 'crimson-amber' }) => {
+  const themeConfig = THEMES[theme] || THEMES['crimson-amber'] || THEMES['ilyas-cyber'];
 
   return (
     <div className={`relative flex items-center justify-center ${className}`} style={{ width: size, height: size }}>
-      {/* Background Glow */}
-      <div 
-        className="absolute inset-0 blur-xl rounded-full animate-pulse transition-colors duration-500"
-        style={{ backgroundColor: themeConfig.glowColor }}
-      />
-      
       <svg 
         viewBox="0 0 100 100" 
         className="w-full h-full relative z-10 overflow-visible"
@@ -30,25 +24,20 @@ const Logo: React.FC<LogoProps> = ({ className = "", size = 40, theme = 'neon-cy
             <stop offset="0%" stopColor={themeConfig.primaryColor} />
             <stop offset="100%" stopColor={themeConfig.accentColor} />
           </linearGradient>
-          
-          <filter id="logoGlow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="2" result="blur" />
-            <feComposite in="SourceGraphic" in2="blur" operator="over" />
-          </filter>
         </defs>
 
         {/* Outer Circuit Ring */}
         <circle 
           cx="50" cy="50" r="45" 
           stroke="url(#logoGradient)" 
-          strokeWidth="1" 
+          strokeWidth="1.25" 
           strokeDasharray="10 5" 
-          className="opacity-30 animate-[spin_20s_linear_infinite]"
+          className="opacity-45 animate-[spin_20s_linear_infinite]"
         />
 
         {/* Inner Neural Nodes */}
-        <g className="animate-pulse">
-          <circle cx="50" cy="50" r="8" fill="url(#logoGradient)" filter="url(#logoGlow)" />
+        <g>
+          <circle cx="50" cy="50" r="8" fill="url(#logoGradient)" />
           
           {/* Synaptic Connectors */}
           {[0, 60, 120, 180, 240, 300].map((angle, i) => (
@@ -60,7 +49,7 @@ const Logo: React.FC<LogoProps> = ({ className = "", size = 40, theme = 'neon-cy
               stroke="url(#logoGradient)" 
               strokeWidth="1.5"
               strokeLinecap="round"
-              className="opacity-60"
+              className="opacity-70"
             />
           ))}
           
@@ -72,7 +61,6 @@ const Logo: React.FC<LogoProps> = ({ className = "", size = 40, theme = 'neon-cy
               cy={50 + 25 * Math.sin(angle * Math.PI / 180)} 
               r="3" 
               fill="#fff" 
-              filter="url(#logoGlow)"
             />
           ))}
         </g>

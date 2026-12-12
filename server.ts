@@ -14,6 +14,10 @@ import {
   syncUserWorkspaceData,
   deleteUserItemsByClientIds,
 } from './src/db/users.ts';
+import {
+  withPermanentFemalePersona,
+  enforceFeminineSelfReferences,
+} from './services/femalePersona.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -176,9 +180,7 @@ function buildGenConfig(
   }
 ): Record<string, any> {
   const config: Record<string, any> = {};
-  if (options.systemInstruction) {
-    config.systemInstruction = options.systemInstruction;
-  }
+  config.systemInstruction = withPermanentFemalePersona(options.systemInstruction);
   const isGemini4 = modelName.startsWith('gemini-4-');
   if (!isGemini4 && typeof options.temperature === 'number') {
     config.temperature = options.temperature;
@@ -312,6 +314,8 @@ async function startServer() {
 
       const ai = createAiClient('v1beta');
       const selectedVoice = voice || 'Kore';
+      const defaultStyle =
+        'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Urdu, Roman Urdu, and English with gentle feminine grace, crisp enunciation, and polite conversational cadence. Strictly female voice.';
       const response = await ai.models.generateContent({
         model: 'gemini-3.8-flash-lite-tts',
         contents: [
@@ -321,7 +325,7 @@ async function startServer() {
               {
                 text: text.slice(0, 1500),
                 speechMetadata: {
-                  style: style || 'A natural, clear, polite female Pakistani Urdu and English assistant tone',
+                  style: style || defaultStyle,
                 },
               } as any,
             ],
@@ -442,8 +446,9 @@ async function startServer() {
               }),
             });
 
-            const text = response.text || '';
-            if (text) {
+            const rawText = response.text || '';
+            if (rawText) {
+              const text = enforceFeminineSelfReferences(rawText);
               const sources = extractGroundingSources(response);
               res.json({ text, sources: sources.length > 0 ? sources : undefined });
               return;
@@ -475,9 +480,9 @@ async function startServer() {
             }),
           });
 
-          const text = response.text;
-          if (text) {
-            res.json({ text });
+          const rawText = response.text;
+          if (rawText) {
+            res.json({ text: enforceFeminineSelfReferences(rawText) });
             return;
           }
         } catch (modelErr: any) {
@@ -532,7 +537,7 @@ async function startServer() {
             });
             if (response.text) {
               const sources = extractGroundingSources(response);
-              res.json({ text: response.text, sources: sources.length > 0 ? sources : undefined });
+              res.json({ text: enforceFeminineSelfReferences(response.text), sources: sources.length > 0 ? sources : undefined });
               return;
             }
           } catch (searchErr: any) {
@@ -557,7 +562,7 @@ async function startServer() {
             }),
           });
           if (response.text) {
-            res.json({ text: response.text });
+            res.json({ text: enforceFeminineSelfReferences(response.text) });
             return;
           }
         } catch (modelErr: any) {
@@ -717,7 +722,7 @@ async function startServer() {
           });
 
           if (response.text) {
-            res.json({ text: response.text });
+            res.json({ text: enforceFeminineSelfReferences(response.text) });
             return;
           }
         } catch (err: any) {
@@ -763,7 +768,7 @@ async function startServer() {
           });
 
           if (response.text) {
-            res.json({ text: response.text });
+            res.json({ text: enforceFeminineSelfReferences(response.text) });
             return;
           }
         } catch (err: any) {
@@ -1147,7 +1152,7 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
                   prebuiltVoiceConfig: { voiceName: msg.voice || 'Kore' },
                 },
               },
-              systemInstruction: msg.systemInstruction || 'You are a helpful assistant.',
+              systemInstruction: withPermanentFemalePersona(msg.systemInstruction || 'You are URFI, a helpful female AI assistant.'),
               inputAudioTranscription: {},
               outputAudioTranscription: {},
             };

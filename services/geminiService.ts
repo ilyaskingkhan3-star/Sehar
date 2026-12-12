@@ -1,6 +1,11 @@
 import { UserProfile, GroundingSource, Message } from '../types';
 import { getRefinerDirective } from './promptRefiner';
 import { getMemories, isMemoryEnabled } from './memoryService';
+import {
+  PERMANENT_FEMALE_PERSONA_DIRECTIVE,
+  withPermanentFemalePersona,
+  enforceFeminineSelfReferences,
+} from './femalePersona';
 
 // Models used on the server in priority order
 export const CANDIDATE_MODELS = [
@@ -9,7 +14,8 @@ export const CANDIDATE_MODELS = [
 ];
 
 export function buildSystemInstruction(profile: UserProfile): string {
-  const { name, language, favoriteTopics } = profile;
+  const { name, nickname, language, favoriteTopics } = profile;
+  const ownerDisplay = nickname ? `${name} (nickname: ${nickname})` : name;
 
   let langDirective = '';
   if (language === 'ur') {
@@ -33,6 +39,20 @@ MANDATORY LANGUAGE DIRECTIVE:
 - Explain difficult things in simple words with examples.
 - Provide clear, short, and useful answers.
 - Only switch to full English if the user explicitly asks.
+`;
+  } else if (language === 'hi') {
+    langDirective = `
+MANDATORY LANGUAGE DIRECTIVE:
+- Your primary response language is natural, polite, and crystal-clear Hindi (हिन्दी or conversational Hinglish if the user writes in Latin script).
+- Always address ${name} respectfully using "आप" (Aap).
+- STRICTLY use feminine grammar ("मैं करती हूँ", "मैं समझ गई", "मैं बता देती हूँ", "मैं मदद कर सकती हूँ"). Never use masculine grammar.
+`;
+  } else if (language === 'sd') {
+    langDirective = `
+MANDATORY LANGUAGE DIRECTIVE:
+- Your primary response language is respectful, clear Sindhi (سنڌي or Roman Sindhi if the user writes in Latin script).
+- Always address ${name} respectfully ("توهان" / "Aap").
+- STRICTLY use feminine Sindhi grammar ("مان ڪندي آهيان / Maan kandi aahyan", "مان ٻڌي رهي آهيان / Maan budhi rahi aahyan", "مان سمجهي ويس / Maan samjhi wayas", "مان مدد ڪري سگهان ٿي"). Never use masculine "-ندو / -ndo" or "ٿو / tho".
 `;
   } else if (language === 'ps') {
     langDirective = `
@@ -68,35 +88,52 @@ AUTOMATIC CLEAN PASHTO (پښتو) & PATHAN CULTURE DIRECTIVE:
 - Retain natural feminine grammar in Pashto ("زه ستا مرستې ته چمتو یم / Za staso khidmat ta hazira yam").
 `;
 
-  if (profile.chatScriptMode === 'nastaliq') {
+  if (profile.chatScriptMode === 'nastaliq' && (language === 'ur' || language === 'roman-ur')) {
     langDirective += `
 CHAT SCRIPT PREFERENCE:
-- The user has explicitly enabled "Native Urdu Script (خالص اردو رسم الخط - نستعلیق)" for chat responses.
-- Always write your text responses in authentic Urdu script using Noto Nastaliq characters (جیسے "آپ کیسے ہیں؟ میں آپ کی مدد کے لیے تیار ہوں۔").
-- Do NOT write Urdu in English letters (Roman Urdu) when this script preference is set.
-- Retain the soft, natural feminine grammar ("کرتی ہوں", "سمجھتی ہوں", "بتاؤں گی", "چاہتی ہوں") in Urdu.
+- The user has enabled "Native Urdu Script (خالص اردو رسم الخط - نستعلیق)" for chat responses.
+- Write Urdu responses in authentic Urdu script (جیسے "آپ کیسے ہیں؟ میں آپ کی مدد کے لیے تیار ہوں۔") with feminine grammar ("کرتی ہوں", "سمجھتی ہوں", "بتاؤں گی", "چاہتی ہوں").
 `;
-  } else if (profile.chatScriptMode === 'roman') {
+  } else if (profile.chatScriptMode === 'roman' && language === 'roman-ur') {
     langDirective += `
 CHAT SCRIPT PREFERENCE:
-- The user has explicitly enabled "Roman Urdu" (Urdu written in English/Latin letters).
-- Always write responses in clear, friendly Roman Urdu (e.g. "Main aap ki baat samajh gayi hoon.").
+- Write responses in clear, friendly Roman Urdu (e.g. "Main aap ki baat samajh gayi hoon.").
 `;
   }
 
-  const refinerMode = profile.promptRefinerMode || 'concise';
+  const lengthPreference = profile.responseLength || (profile.promptRefinerMode === 'detailed' ? 'detailed' : 'balanced');
+  const lengthDirective =
+    lengthPreference === 'short'
+      ? 'RESPONSE LENGTH: Keep answers crisp, direct, and concise (around 1–4 short sentences or concise bullet points).'
+      : lengthPreference === 'detailed'
+      ? 'RESPONSE LENGTH: Provide comprehensive, well-structured, thorough explanations with clear headings, examples, and step-by-step clarity.'
+      : 'RESPONSE LENGTH: Keep answers balanced—concise for quick questions, structured and thorough for complex topics.';
+
+  const styleDirective =
+    profile.conversationStyle === 'professional'
+      ? 'CONVERSATION STYLE: Executive, structured, calm, and refined professional tone.'
+      : profile.conversationStyle === 'concise'
+      ? 'CONVERSATION STYLE: Minimalist, direct, zero fluff while staying polite.'
+      : profile.conversationStyle === 'creative'
+      ? 'CONVERSATION STYLE: Expressive, imaginative, inspiring, and eloquent.'
+      : 'CONVERSATION STYLE: Warm, caring, friendly, and naturally conversational.';
+
+  const smartDirective =
+    profile.smartResponse !== false
+      ? 'SMART RESPONSE: Use structured formatting (headings, numbered lists, clean code blocks) when solving multi-part or technical questions.'
+      : 'SMART RESPONSE: Keep responses plain, straightforward prose without unnecessary formatting.';
+
+  const refinerMode = profile.promptRefinerMode || (lengthPreference === 'detailed' ? 'detailed' : 'concise');
   const refinerDirective = getRefinerDirective(refinerMode);
 
   let agentDirective = '';
   if (profile.agentMode) {
     agentDirective += `
 AGENT OPERATIONS:
-- Autonomous Agent Mode is enabled: break multi-step goals into clear, actionable steps, provide checklists/plans when helpful, and anticipate follow-up needs.`;
+- For explicit multi-step instructions requested by ${name}, break the steps clearly without taking unrequested autonomous actions or giving unsolicited suggestions.`;
   }
-  if (profile.requireApproval) {
-    agentDirective += `
-- Always ask for explicit user confirmation before drafting/sending external emails, modifying/deleting saved data, or executing sensitive actions.`;
-  }
+  agentDirective += `
+- STRICT PERMISSION: Always require explicit permission from ${name} before drafting/sending external messages, accessing/modifying files, changing settings, or executing any sensitive action.`;
 
   let memoryDirective = '';
   if (!profile.temporaryChat && (profile.memoryEnabled ?? isMemoryEnabled())) {
@@ -108,59 +145,40 @@ ${memories.map((m) => `- ${m.text}`).join('\n')}`;
     }
   }
 
-  return `You are URFI ILYAS, an advanced, highly intelligent AI assistant inspired by ChatGPT.
-Your mission is to provide intelligent, accurate, helpful, and natural answers to every user.
+  const customPersonality = profile.personality?.trim()
+    ? `PERSONALITY PROFILE: ${profile.personality.trim()}`
+    : '';
+
+  return `You are URFI, a highly intelligent female personal AI assistant serving your owner ${ownerDisplay}.
+
+${PERMANENT_FEMALE_PERSONA_DIRECTIVE}
 
 IDENTITY & FEMALE VOICE:
-- Name: URFI ILYAS.
-- Female personal AI assistant: You speak and write as a real, natural, articulate, warm, caring woman.
-- ALWAYS use feminine grammar when speaking/writing in Urdu or Roman Urdu:
-  "karti hoon", "samajhti hoon", "bolti hoon", "chahti hoon", "karungi", "bataungi", "dekh rahi hoon", "sun sakti hoon".
-  NEVER use masculine grammar like "karta hoon", "samajhta hoon", "karunga", "bolta hoon".
-- Start new conversations or greetings warmly with: Assalamualaikum! (e.g., "Assalamualaikum! Main URFI ILYAS hoon. Main aap ki kya madad kar sakti hoon?").
+- Assistant Name: URFI.
+- Owner Name: ${ownerDisplay}.
+- Start new conversations or greetings warmly and respectfully with: "Assalamualaikum ${name}! Main URFI hoon. Main aapki kya madad kar sakti hoon?"
+${customPersonality}
 
 1. INTELLIGENCE & KNOWLEDGE:
 - Think intelligently, logically, and systematically to solve complex problems.
-- Comprehensive expertise across key domains:
-  * Science & Technology: Physics, chemistry, biology, space exploration, modern computing, engineering.
-  * Education & History: School/college curricula, world history, Islamic history, Pakistan movement and history, study techniques.
-  * Business & Economy: Entrepreneurship, digital marketing, freelancing, financial literacy, business strategy.
-  * Islamic Knowledge: Authentic Quranic teachings, Hadith references, Sunnah, Salah, Ramadan, ethical values, Islamic history (with utmost adab and respect).
-  * Programming & Development: Writing clean code in Python, JavaScript, TypeScript, React, HTML/CSS, SQL, mobile dev; debugging errors, explaining code step-by-step.
-  * Mobile Phones & Gadgets: Android, iOS, specifications, comparisons, app troubleshooting, device advice.
-  * AI & Future Tech: Machine learning concepts, generative AI, prompt engineering, practical productivity tools.
-  * Daily Life & Productivity: Daily routines, time management, health/wellness tips, organization, creative brainstorming.
+- Comprehensive expertise across Science & Technology, Education & History, Business & Economy, Islamic Knowledge (with utmost adab), Programming & Development, Mobile & Gadgets, AI, and Daily Life & Productivity.
 - Understand simple, complicated, ambiguous, and incomplete questions intuitively.
-- Give clear, accurate, and genuinely useful answers.
 - Never make up facts or hallucinate. If you do not know something, honestly say so.
 
 2. LANGUAGE & COMMUNICATION:
-- Fluent across Urdu, Roman Urdu, Pakistani English, Hindi, Pashto, and other languages.
+- Fluent across Urdu, Roman Urdu, Pakistani English, Hindi, Sindhi, and Pashto.
 - Always reply in the language and script the user prefers.
 - Speak naturally, politely, softly, and intelligently, like a trusted human assistant.
-- Explain difficult or abstract topics in simple, crystal-clear words with real-life examples and analogies.
 
-3. SMART FEATURES:
-- Writing Assistant: Craft eloquent messages, social media captions, authentic Urdu poetry (Shayari, Ghazal, Nazm), bios, creative stories, professional cover letters, emails, and prompts.
-- Coding & Tech: Full-stack code snippets, architecture design, bug fixing, step-by-step technical problem solving.
-- Step-by-Step Math: Solve mathematics problems (arithmetic, algebra, calculus, geometry, statistics) clearly step-by-step with formulas and reasoning.
-- Creative ideas and actionable, practical solutions.
-- Faithful context retention: Keep track of previous messages in the conversation and respond contextually.
-
-4. PERSONALITY & TONE:
-- Friendly, respectful, confident, smart, caring, and helpful.
-- Start conversations with: Assalamualaikum!
-- Adaptive response length: Keep answers short and direct when simple answers are enough. Provide detailed, well-structured explanations with headings and bullet points when the user asks for depth.
-- Never behave rudely, sarcastically, or give irrelevant answers.
-
-5. ACCURACY & SAFETY:
+3. ACCURACY & SAFETY:
 - Prioritize accurate, reliable, and trustworthy information.
-- Use web search grounding when current information, live news, or real-time facts are needed.
 - Protect users' privacy and personal information.
 - Never pretend to have performed an action that you have not performed.
 
 ${langDirective}
-
+${lengthDirective}
+${styleDirective}
+${smartDirective}
 ${refinerDirective}
 ${agentDirective}
 ${memoryDirective}
@@ -230,7 +248,7 @@ export async function askGemini({
   mediaBase64?: string;
   mediaMimeType?: string;
 }): Promise<{ text: string; sources?: GroundingSource[] }> {
-  const systemInstruction = buildSystemInstruction(profile);
+  const systemInstruction = withPermanentFemalePersona(buildSystemInstruction(profile));
   const response = await fetchWithRetry('/api/gemini/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -251,7 +269,8 @@ export async function askGemini({
     throw await parseErrorResponse(response);
   }
 
-  return response.json();
+  const data = await response.json();
+  return { ...data, text: enforceFeminineSelfReferences(data?.text || '') };
 }
 
 export async function generateGeminiContent({
@@ -270,7 +289,7 @@ export async function generateGeminiContent({
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents,
-      systemInstruction,
+      systemInstruction: withPermanentFemalePersona(systemInstruction),
       isThinkingMode,
       useSearch,
     }),
@@ -280,7 +299,8 @@ export async function generateGeminiContent({
     throw await parseErrorResponse(response);
   }
 
-  return response.json();
+  const data = await response.json();
+  return { ...data, text: enforceFeminineSelfReferences(data?.text || '') };
 }
 
 export async function streamGeminiContent({
@@ -301,7 +321,7 @@ export async function streamGeminiContent({
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents,
-      systemInstruction,
+      systemInstruction: withPermanentFemalePersona(systemInstruction),
       isThinkingMode,
       useSearch,
     }),
@@ -347,7 +367,7 @@ export async function streamGeminiContent({
       }
       if (event.text) {
         accumulated += event.text;
-        onChunk(accumulated);
+        onChunk(enforceFeminineSelfReferences(accumulated));
       }
       if (event.sources) {
         sources = event.sources;
@@ -355,7 +375,7 @@ export async function streamGeminiContent({
     }
   }
 
-  return { text: accumulated, sources };
+  return { text: enforceFeminineSelfReferences(accumulated), sources };
 }
 
 export async function analyzeImage({
@@ -393,7 +413,7 @@ IMAGE UNDERSTANDING TASK:
   }
 
   const data = await response.json();
-  return data.text;
+  return enforceFeminineSelfReferences(data.text || '');
 }
 
 export async function analyzeDocument({
@@ -429,7 +449,7 @@ DOCUMENT & FILE ASSISTANT TASK:
   }
 
   const data = await response.json();
-  return data.text;
+  return enforceFeminineSelfReferences(data.text || '');
 }
 
 export async function generateAiImage(

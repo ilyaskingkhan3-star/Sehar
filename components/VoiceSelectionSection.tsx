@@ -68,8 +68,12 @@ export const VoiceSelectionSection: React.FC<VoiceSelectionSectionProps> = ({
 
   // Sync / fetch voices from Gemini Live API on mount if not already stored
   useEffect(() => {
-    const lastSync = localStorage.getItem('urfi_voices_last_fetched');
-    if (!lastSync) {
+    try {
+      const lastSync = localStorage.getItem('urfi_voices_last_fetched');
+      if (!lastSync) {
+        handleFetchVoices();
+      }
+    } catch {
       handleFetchVoices();
     }
   }, []);

@@ -10,6 +10,9 @@ export default defineConfig(() => {
         host: '0.0.0.0',
         hmr: false,
       },
+      build: {
+        target: 'es2020',
+      },
       plugins: [react(), tailwindcss()],
       resolve: {
         alias: {

@@ -1,4 +1,6 @@
-import { UserProfile, UserLanguage, ThemeMode, Note, Task, Reminder, Alarm, Conversation, Message } from '../types';
+import { UserProfile, Note, Task, Reminder, Alarm, Conversation } from '../types';
+import { clearMemories } from './memoryService';
+import { clearAppLockData } from './securityService';
 
 const STORAGE_KEYS = {
   PROFILE: 'urfi_user_profile',
@@ -8,16 +10,42 @@ const STORAGE_KEYS = {
   ALARMS: 'urfi_alarms',
   CONVERSATIONS: 'urfi_conversations',
   ACTIVE_CONV_ID: 'urfi_active_conv_id',
+  CACHED_MESSAGES: 'urfi_cached_messages',
 };
 
 export const DEFAULT_PROFILE: UserProfile = {
   name: 'Ilyas',
-  language: 'ur',
+  nickname: 'Khan',
+  avatarUrl: '/assets/aistudio/VEGA_1793907685236_2ab4c2ef.jpg',
+  language: 'roman-ur',
   voice: 'Kore',
-  theme: 'urfi-futuristic',
+  theme: 'crimson-amber',
+  appearanceMode: 'dark',
+  accentColor: '#D6B779',
+  chatBackground: 'obsidian',
+  fontSize: 'medium',
+  personality: 'Intelligent, caring, respectful female assistant',
+  responseLength: 'balanced',
+  smartResponse: true,
+  conversationStyle: 'warm',
   favoriteTopics: ['Technology', 'Pakistan', 'Daily Planning', 'General Knowledge'],
   speechRate: 1.0,
+  voicePitch: 1.05,
   autoSpeak: true,
+  ttsEngineMode: 'auto',
+  chatScriptMode: 'roman',
+  promptRefinerMode: 'concise',
+  agentMode: false,
+  requireApproval: true,
+  memoryEnabled: true,
+  temporaryChat: false,
+  notificationsEnabled: true,
+  notificationPrefs: {
+    alarms: true,
+    reminders: true,
+    assistant: true,
+  },
+  appLockEnabled: false,
 };
 
 export function getStoredProfile(): UserProfile {
@@ -26,7 +54,14 @@ export function getStoredProfile(): UserProfile {
     const raw = localStorage.getItem(STORAGE_KEYS.PROFILE);
     if (!raw) return DEFAULT_PROFILE;
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_PROFILE, ...parsed };
+    return {
+      ...DEFAULT_PROFILE,
+      ...parsed,
+      notificationPrefs: {
+        ...DEFAULT_PROFILE.notificationPrefs!,
+        ...(parsed?.notificationPrefs || {}),
+      },
+    };
   } catch (e) {
     console.error('Error reading profile:', e);
     return DEFAULT_PROFILE;
@@ -44,7 +79,9 @@ export function saveStoredProfile(profile: UserProfile): void {
 
 export function clearStoredProfile(): void {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem(STORAGE_KEYS.PROFILE);
+  try {
+    localStorage.removeItem(STORAGE_KEYS.PROFILE);
+  } catch {}
 }
 
 // --- Notes ---
@@ -56,9 +93,9 @@ export function getStoredNotes(): Note[] {
       const initialNotes: Note[] = [
         {
           id: 'note-1',
-          title: 'خوش آمدید - URFI AI',
-          content: 'السلام علیکم الیاس صاحب! میں آپ کی ذاتی اسسٹنٹ عرفی ہوں۔ آپ مجھ سے اردو، رومن اردو اور انگلش میں بات کر سکتے ہیں۔ کوئی بھی کام ہو، میں حاضر ہوں۔',
-          category: 'ذاتی',
+          title: 'Khush Amdeed - URFI AI',
+          content: 'Assalamualaikum Ilyas! Main aapki personal AI assistant URFI hoon. Aap mujhse Urdu, Roman Urdu, English, Hindi aur Sindhi mein baat kar sakte hain.',
+          category: 'Personal',
           createdAt: Date.now() - 3600000,
           updatedAt: Date.now() - 3600000,
           pinned: true,
@@ -67,7 +104,7 @@ export function getStoredNotes(): Note[] {
           id: 'note-2',
           title: 'Project Ideas 2026',
           content: '1. AI Voice Integration for mobile\n2. Real-time Urdu translation module\n3. Daily productivity dashboard with automated reminders',
-          category: 'کام',
+          category: 'Work',
           createdAt: Date.now() - 7200000,
           updatedAt: Date.now() - 7200000,
         }
@@ -76,14 +113,16 @@ export function getStoredNotes(): Note[] {
       return initialNotes;
     }
     return JSON.parse(raw);
-  } catch (e) {
+  } catch {
     return [];
   }
 }
 
 export function saveStoredNotes(notes: Note[]): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(notes));
+  try {
+    localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(notes));
+  } catch {}
 }
 
 // --- Tasks ---
@@ -95,7 +134,7 @@ export function getStoredTasks(): Task[] {
       const initialTasks: Task[] = [
         {
           id: 'task-1',
-          title: 'صبح کی چہل قدمی اور ورزش (Morning Walk & Fitness)',
+          title: 'Morning Walk & Fitness',
           completed: true,
           priority: 'medium',
           category: 'Personal',
@@ -103,7 +142,7 @@ export function getStoredTasks(): Task[] {
         },
         {
           id: 'task-2',
-          title: 'ضروری کلائنٹ ای میلز اور پروجیکٹ رپورٹ فائنل کرنا',
+          title: 'Finalize daily project priorities',
           completed: false,
           priority: 'medium',
           category: 'Work',
@@ -111,7 +150,7 @@ export function getStoredTasks(): Task[] {
         },
         {
           id: 'task-3',
-          title: 'سرور بیک اپ اور سیکیورٹی تصدیق (Urgent Attention)',
+          title: 'Backup important workspace data',
           completed: false,
           priority: 'high',
           category: 'Urgent',
@@ -122,14 +161,16 @@ export function getStoredTasks(): Task[] {
       return initialTasks;
     }
     return JSON.parse(raw);
-  } catch (e) {
+  } catch {
     return [];
   }
 }
 
 export function saveStoredTasks(tasks: Task[]): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
+  try {
+    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
+  } catch {}
 }
 
 // --- Reminders ---
@@ -142,7 +183,7 @@ export function getStoredReminders(): Reminder[] {
       const initialReminders: Reminder[] = [
         {
           id: 'rem-1',
-          title: 'پانی پینے کا وقت (Stay Hydrated)',
+          title: 'Stay Hydrated',
           date: today,
           time: '16:00',
           completed: false,
@@ -150,7 +191,7 @@ export function getStoredReminders(): Reminder[] {
         },
         {
           id: 'rem-2',
-          title: 'اہم دستاویزات کا جائزہ لینا',
+          title: 'Evening Review',
           date: today,
           time: '18:30',
           completed: false,
@@ -161,14 +202,16 @@ export function getStoredReminders(): Reminder[] {
       return initialReminders;
     }
     return JSON.parse(raw);
-  } catch (e) {
+  } catch {
     return [];
   }
 }
 
 export function saveStoredReminders(reminders: Reminder[]): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.REMINDERS, JSON.stringify(reminders));
+  try {
+    localStorage.setItem(STORAGE_KEYS.REMINDERS, JSON.stringify(reminders));
+  } catch {}
 }
 
 // --- Alarms ---
@@ -179,7 +222,7 @@ export function getStoredAlarms(): Alarm[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
+  } catch {
     return [];
   }
 }
@@ -199,31 +242,65 @@ export function getStoredConversations(): Conversation[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CONVERSATIONS);
     if (!raw) return [];
-    return JSON.parse(raw);
-  } catch (e) {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
     return [];
   }
 }
 
 export function saveStoredConversations(conversations: Conversation[]): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEYS.CONVERSATIONS, JSON.stringify(conversations));
+  try {
+    localStorage.setItem(STORAGE_KEYS.CONVERSATIONS, JSON.stringify(conversations));
+  } catch {}
+}
+
+export function getActiveConversationId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return localStorage.getItem(STORAGE_KEYS.ACTIVE_CONV_ID);
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveConversationId(id: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (id) {
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_CONV_ID, id);
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.ACTIVE_CONV_ID);
+    }
+  } catch {}
 }
 
 export function clearStoredConversations(): void {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem(STORAGE_KEYS.CONVERSATIONS);
-  localStorage.removeItem(STORAGE_KEYS.ACTIVE_CONV_ID);
+  try {
+    localStorage.removeItem(STORAGE_KEYS.CONVERSATIONS);
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_CONV_ID);
+    localStorage.removeItem(STORAGE_KEYS.CACHED_MESSAGES);
+  } catch {}
 }
 
 export function clearAllUserData(): void {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem(STORAGE_KEYS.PROFILE);
-  localStorage.removeItem(STORAGE_KEYS.NOTES);
-  localStorage.removeItem(STORAGE_KEYS.TASKS);
-  localStorage.removeItem(STORAGE_KEYS.REMINDERS);
-  localStorage.removeItem(STORAGE_KEYS.ALARMS);
-  localStorage.removeItem(STORAGE_KEYS.CONVERSATIONS);
-  localStorage.removeItem(STORAGE_KEYS.ACTIVE_CONV_ID);
-  localStorage.removeItem('urfi_theme');
+  try {
+    localStorage.removeItem(STORAGE_KEYS.PROFILE);
+    localStorage.removeItem(STORAGE_KEYS.NOTES);
+    localStorage.removeItem(STORAGE_KEYS.TASKS);
+    localStorage.removeItem(STORAGE_KEYS.REMINDERS);
+    localStorage.removeItem(STORAGE_KEYS.ALARMS);
+    localStorage.removeItem(STORAGE_KEYS.CONVERSATIONS);
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_CONV_ID);
+    localStorage.removeItem(STORAGE_KEYS.CACHED_MESSAGES);
+    localStorage.removeItem('urfi_theme');
+    localStorage.removeItem('urfi_userName');
+    localStorage.removeItem('urfi_preference');
+    localStorage.removeItem('urfi_portrait_backdrop_choice');
+    clearMemories();
+    clearAppLockData();
+  } catch {}
 }

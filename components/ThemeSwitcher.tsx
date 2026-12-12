@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ThemeId, THEMES, ThemeConfig } from '../services/theme';
+import { ThemeId, THEMES, ThemeConfig, PORTRAIT_THEME_PHOTOS } from '../services/theme';
 
 interface ThemeSwitcherProps {
   currentTheme: ThemeId;
   onThemeChange: (theme: ThemeId) => void;
   compact?: boolean;
+  portraitSelection?: string;
+  onPortraitSelectionChange?: (selection: string) => void;
 }
 
 const PaletteIcon = () => (
@@ -26,7 +28,7 @@ const CheckIcon = () => (
 export const ThemeQuickSwitcher: React.FC<ThemeSwitcherProps> = ({ currentTheme, onThemeChange }) => {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const currentConfig = THEMES[currentTheme];
+  const currentConfig = THEMES[currentTheme] || THEMES['crimson-amber'];
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -53,20 +55,37 @@ export const ThemeQuickSwitcher: React.FC<ThemeSwitcherProps> = ({ currentTheme,
           color: currentConfig.primaryColor,
         }}
       >
-        <div 
-          className="w-3.5 h-3.5 rounded-full shadow-sm transition-all duration-300 animate-pulse-slow"
-          style={{ 
-            backgroundColor: currentConfig.primaryColor,
-            boxShadow: `0 0 10px ${currentConfig.glowColor}` 
-          }}
-        />
+        {currentConfig.backgroundImage ? (
+          <div
+            className="w-4 h-4 rounded-full overflow-hidden border transition-all duration-300 shrink-0"
+            style={{
+              borderColor: currentConfig.primaryColor,
+              boxShadow: `0 0 10px ${currentConfig.glowColor}`,
+            }}
+          >
+            <img
+              src={currentConfig.backgroundImage}
+              alt={currentConfig.name}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-top"
+            />
+          </div>
+        ) : (
+          <div 
+            className="w-3.5 h-3.5 rounded-full shadow-sm transition-all duration-300 animate-pulse-slow"
+            style={{ 
+              backgroundColor: currentConfig.primaryColor,
+              boxShadow: `0 0 10px ${currentConfig.glowColor}` 
+            }}
+          />
+        )}
         <PaletteIcon />
       </button>
 
       {isOpen && (
         <div 
           id="theme-switcher-menu"
-          className="absolute right-0 mt-2 w-72 md:w-80 rounded-2xl glass-panel shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-200 border border-[var(--theme-border)]"
+          className="absolute right-0 mt-2 w-72 md:w-80 rounded-2xl glass-panel shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-200 border border-[var(--theme-border)] max-h-[75vh] overflow-y-auto no-scrollbar"
           style={{
             backdropFilter: 'blur(20px)',
             background: 'var(--theme-bg-glass, rgba(15, 23, 42, 0.9))'
@@ -100,16 +119,32 @@ export const ThemeQuickSwitcher: React.FC<ThemeSwitcherProps> = ({ currentTheme,
                   }`}
                 >
                   <div className="flex items-center gap-3">
-                    {/* Glowing Orb */}
-                    <div 
-                      className="w-5 h-5 rounded-full relative flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110"
-                      style={{ 
-                        background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.accentColor})`,
-                        boxShadow: `0 0 12px ${theme.glowColor}`
-                      }}
-                    >
-                      {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
-                    </div>
+                    {theme.backgroundImage ? (
+                      <div
+                        className="w-6 h-6 rounded-full overflow-hidden shrink-0 border transition-transform duration-300 group-hover:scale-110"
+                        style={{
+                          borderColor: theme.primaryColor,
+                          boxShadow: `0 0 12px ${theme.glowColor}`,
+                        }}
+                      >
+                        <img
+                          src={theme.backgroundImage}
+                          alt={theme.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top"
+                        />
+                      </div>
+                    ) : (
+                      <div 
+                        className="w-5 h-5 rounded-full relative flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110"
+                        style={{ 
+                          background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.accentColor})`,
+                          boxShadow: `0 0 12px ${theme.glowColor}`
+                        }}
+                      >
+                        {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+                      </div>
+                    )}
                     
                     <div className="flex flex-col">
                       <div className="flex items-center gap-2">
@@ -151,7 +186,12 @@ export const ThemeQuickSwitcher: React.FC<ThemeSwitcherProps> = ({ currentTheme,
   );
 };
 
-export const ThemeSettingsSection: React.FC<ThemeSwitcherProps> = ({ currentTheme, onThemeChange }) => {
+export const ThemeSettingsSection: React.FC<ThemeSwitcherProps> = ({
+  currentTheme,
+  onThemeChange,
+  portraitSelection = 'auto',
+  onPortraitSelectionChange,
+}) => {
   const themesList = Object.values(THEMES);
 
   return (
@@ -179,28 +219,58 @@ export const ThemeSettingsSection: React.FC<ThemeSwitcherProps> = ({ currentThem
               className={`p-3.5 rounded-2xl text-left transition-all duration-300 relative flex flex-col justify-between overflow-hidden border ${
                 isSelected 
                   ? 'bg-slate-900/90 shadow-xl scale-[1.02]' 
-                  : 'bg-slate-950/40 hover:bg-slate-900/50 opacity-70 hover:opacity-100'
+                  : 'bg-slate-950/40 hover:bg-slate-900/50 opacity-75 hover:opacity-100'
               }`}
               style={{
                 borderColor: isSelected ? theme.primaryColor : 'rgba(255,255,255,0.08)',
                 boxShadow: isSelected ? `0 0 20px ${theme.glowColor}` : 'none'
               }}
             >
+              {/* Subtle Portrait Wash for Photo Themes */}
+              {theme.backgroundImage && (
+                <div className="absolute inset-0 pointer-events-none opacity-20">
+                  <img
+                    src={theme.backgroundImage}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover object-top"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0c0809] via-[#0c0809]/70 to-transparent" />
+                </div>
+              )}
+
               {/* Corner Ambient Glow */}
               <div 
                 className="absolute -top-10 -right-10 w-24 h-24 rounded-full blur-2xl pointer-events-none opacity-40 transition-opacity"
                 style={{ backgroundColor: theme.primaryColor }}
               />
 
-              <div>
+              <div className="relative z-10">
                 <div className="flex items-center justify-between mb-2">
-                  <div 
-                    className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
-                    style={{ 
-                      background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.accentColor})`,
-                      boxShadow: `0 0 10px ${theme.glowColor}`
-                    }}
-                  />
+                  {theme.backgroundImage ? (
+                    <div
+                      className="w-7 h-7 rounded-full overflow-hidden border shrink-0"
+                      style={{
+                        borderColor: theme.primaryColor,
+                        boxShadow: `0 0 10px ${theme.glowColor}`,
+                      }}
+                    >
+                      <img
+                        src={theme.backgroundImage}
+                        alt={theme.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                  ) : (
+                    <div 
+                      className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
+                      style={{ 
+                        background: `linear-gradient(135deg, ${theme.primaryColor}, ${theme.accentColor})`,
+                        boxShadow: `0 0 10px ${theme.glowColor}`
+                      }}
+                    />
+                  )}
                   <span 
                     className="text-[8px] font-mono px-2 py-0.5 rounded-full border uppercase tracking-wider font-bold"
                     style={{
@@ -216,17 +286,17 @@ export const ThemeSettingsSection: React.FC<ThemeSwitcherProps> = ({ currentThem
                 <h4 className="text-xs font-bold text-white tracking-wide">
                   {theme.name}
                 </h4>
-                <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+                <p className="text-[10px] text-slate-300 font-mono mt-0.5">
                   {theme.subtitle}
                 </p>
 
-                <p className="text-[9px] text-slate-400/90 mt-2 font-mono leading-relaxed line-clamp-2">
+                <p className="text-[9px] text-slate-300/85 mt-2 font-mono leading-relaxed line-clamp-2">
                   {theme.personality}
                 </p>
               </div>
 
               {/* Color Swatch Bars */}
-              <div className="flex items-center gap-1.5 mt-3 pt-2.5 border-t border-white/5">
+              <div className="relative z-10 flex items-center gap-1.5 mt-3 pt-2.5 border-t border-white/10">
                 {theme.previewColors.map((col, idx) => (
                   <div 
                     key={idx} 
@@ -244,6 +314,73 @@ export const ThemeSettingsSection: React.FC<ThemeSwitcherProps> = ({ currentThem
           );
         })}
       </div>
+
+      {/* Custom Photo Backdrop Selector for URFI Portrait Luxe */}
+      {currentTheme === 'crimson-amber' && onPortraitSelectionChange && (
+        <div className="p-3.5 rounded-2xl border border-[var(--theme-border)] bg-black/40 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--theme-primary)]">
+              Portrait Backdrop Photo
+            </span>
+            <span className="text-[9px] font-mono text-slate-400">
+              {portraitSelection === 'auto' ? 'Auto Cycle (All 3)' : 'Locked Photo'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              onClick={() => onPortraitSelectionChange('auto')}
+              className={`p-2 rounded-xl border text-left transition-all flex flex-col justify-between min-h-[76px] ${
+                portraitSelection === 'auto'
+                  ? 'border-[var(--theme-primary)] bg-white/10 shadow-md'
+                  : 'border-white/10 bg-white/[0.03] hover:bg-white/5 opacity-80'
+              }`}
+            >
+              <div className="flex -space-x-1.5">
+                {PORTRAIT_THEME_PHOTOS.map((photo) => (
+                  <img
+                    key={photo.id}
+                    src={photo.url}
+                    alt={photo.label}
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-5 rounded-full object-cover object-top border border-[#0c0809]"
+                  />
+                ))}
+              </div>
+              <span className="text-[9px] font-mono font-bold text-slate-100 mt-1.5">
+                Auto Cycle (All 3)
+              </span>
+            </button>
+
+            {PORTRAIT_THEME_PHOTOS.map((photo) => {
+              const active = portraitSelection === photo.id;
+              return (
+                <button
+                  key={photo.id}
+                  type="button"
+                  onClick={() => onPortraitSelectionChange(photo.id)}
+                  className={`relative rounded-xl border overflow-hidden transition-all min-h-[76px] flex items-end p-2 text-left ${
+                    active
+                      ? 'border-[var(--theme-primary)] shadow-md ring-1 ring-[var(--theme-primary)]'
+                      : 'border-white/10 hover:border-white/30 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <img
+                    src={photo.url}
+                    alt={photo.label}
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover object-top"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0c0809]/95 via-[#0c0809]/35 to-transparent" />
+                  <span className="relative z-10 text-[9px] font-mono font-bold text-white leading-tight">
+                    {photo.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

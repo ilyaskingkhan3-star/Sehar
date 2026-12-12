@@ -5,13 +5,13 @@ export type DetectedSpeechScript = 'ur' | 'roman-ur' | 'en';
 const URDU_SCRIPT_REGEX = /[\u0600-\u06FF]/;
 
 const ROMAN_URDU_MARKERS =
-  /\b(assalam|walaikum|salam|shukriya|khuda|allah|inshaallah|mashallah|alhamdulillah|meherbani|hoon|hai|hain|nahi|nahin|kya|kyun|kyon|kyunki|kaise|kahan|kab|kaun|kitna|kitne|kitni|mein|aap|aapka|aapki|aapke|mera|meri|mere|hum|humara|hamara|tum|tera|mujhe|tujhe|theek|thik|acha|achha|bilkul|zaroor|bohot|bahut|zyada|ziyada|thoda|thora|abhi|phir|lekin|magar|agar|taake|yaani|matlab|karein|karo|karna|karne|raha|rahi|rahe|rahein|chahiye|sakta|sakti|sakte|batao|batayein|batain|samajh|masla|fikar|khush|udaas|pareshan|waqt|subah|shaam|raat|aaj|kal|pehle|saath|liye|waada|dost|zindagi|jawab|sawal|kholo|banao|sunao|lagao|urfi|ilyas|ji)\b/i;
+  /\b(assalam|walaikum|salam|shukriya|khuda|allah|inshaallah|mashallah|alhamdulillah|meherbani|hoon|hai|hain|nahi|nahin|kya|kyun|kyon|kyunki|kaise|kahan|kab|kaun|kitna|kitne|kitni|mein|aap|aapka|aapki|aapke|mera|meri|mere|hum|humara|hamara|tum|tera|mujhe|tujhe|theek|thik|acha|achha|bilkul|zaroor|bohot|bahut|zyada|ziyada|thoda|thora|abhi|phir|lekin|magar|agar|taake|yaani|matlab|karein|karo|karna|karne|karti|karungi|bataungi|raha|rahi|rahe|rahein|chahiye|sakta|sakti|sakte|batao|batayein|batain|samajh|samajhti|samjhi|masla|fikar|khush|udaas|pareshan|waqt|subah|shaam|raat|aaj|kal|pehle|saath|liye|waada|dost|zindagi|jawab|sawal|kholo|banao|sunao|lagao|urfi|ilyas|ji)\b/i;
 
 const URDU_CONTEXT_FOR_MAIN_BEFORE =
   /\b(ji|aur|lekin|magar|agar|ab|abhi|phir|kyunki|kyonki|toh|haan|nahi|nahin|aap|khud|sab|kal|aaj|subah|shaam|raat|wahan|yahan)\s+main\b/gi;
 
 const URDU_CONTEXT_FOR_MAIN_AFTER =
-  /\bmain\s+(hoon|hun|ne|ko|se|ka|ki|ke|aap|aapko|aapse|tum|tumhe|abhi|phir|kal|aaj|kya|kaise|kyun|nahi|nahin|zaroor|bilkul|kar|karna|karne|karti|karta|raha|rahi|ja|aa|de|le|bata|samajh|khush|urfi|ilyas)\b/gi;
+  /\bmain\s+(hoon|hun|ne|ko|se|ka|ki|ke|aap|aapko|aapse|tum|tumhe|abhi|phir|kal|aaj|kya|kaise|kyun|nahi|nahin|zaroor|bilkul|kar|karna|karne|karti|karta|karungi|bataungi|dungi|lungi|aaungi|jaungi|raha|rahi|ja|aa|de|le|bata|samajh|samajhti|samjhi|khush|urfi|ilyas)\b/gi;
 
 // Common multi-word Roman Urdu / Pakistani greetings & phrases
 const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
@@ -33,6 +33,12 @@ const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bkya\s+haal\s+hai\b/gi, 'kyaa haal hay'],
   [/\btheek\s+hoon\b/gi, 'theek hoon'],
   [/\btheek\s+hai\b/gi, 'theek hay'],
+  [/\bkar\s+rahi\s+hoon\b/gi, 'kar ra-hee hoon'],
+  [/\bbata\s+rahi\s+hoon\b/gi, 'ba-taa ra-hee hoon'],
+  [/\bsun\s+rahi\s+hoon\b/gi, 'sun ra-hee hoon'],
+  [/\bdekh\s+rahi\s+hoon\b/gi, 'daykh ra-hee hoon'],
+  [/\bkhol\s+rahi\s+hoon\b/gi, 'khol ra-hee hoon'],
+  [/\bmadad\s+kar\s+sakti\s+hoon\b/gi, 'ma-dad kar sak-tee hoon'],
 ];
 
 // Single-word Roman Urdu phonetic respellings tuned for English/South-Asian SpeechSynthesis voices
@@ -176,6 +182,42 @@ const WORD_PHONETIC_MAP: Record<string, string> = {
   karne: 'kar-nay',
   karti: 'kar-tee',
   karta: 'kar-taa',
+  karungi: 'ka-roon-gee',
+  karoongi: 'ka-roon-gee',
+  bataungi: 'ba-taa-oon-gee',
+  bataoongi: 'ba-taa-oon-gee',
+  dungi: 'doon-gee',
+  doongi: 'doon-gee',
+  lungi: 'loon-gee',
+  loongi: 'loon-gee',
+  aaungi: 'aa-oon-gee',
+  jaungi: 'jaa-oon-gee',
+  sunungi: 'su-noon-gee',
+  dekhungi: 'day-khoon-gee',
+  bhejungi: 'bhay-joon-gee',
+  kholungi: 'kho-loon-gee',
+  chahungi: 'chaa-hoon-gee',
+  sakungi: 'sa-koon-gee',
+  rakhti: 'rakh-tee',
+  samajhti: 'sa-majh-tee',
+  samjhi: 'sam-jhee',
+  bolti: 'bol-tee',
+  batati: 'ba-taa-tee',
+  sunati: 'su-naa-tee',
+  banati: 'ba-naa-tee',
+  lagati: 'la-gaa-tee',
+  chalti: 'chal-tee',
+  rehti: 'reh-tee',
+  milti: 'mil-tee',
+  kehti: 'keh-tee',
+  sochti: 'soch-tee',
+  jaanti: 'jaan-tee',
+  maanti: 'maan-tee',
+  puchti: 'pooch-tee',
+  likhti: 'likh-tee',
+  parhti: 'parh-tee',
+  hamesha: 'ha-may-shaa',
+  hazir: 'haa-zir',
   dein: 'dayn',
   dain: 'dayn',
   lein: 'layn',
@@ -735,7 +777,8 @@ export function splitIntoSpeechChunks(text: string, maxLength = 175): string[] {
   if (!cleaned) return [];
   if (cleaned.length <= maxLength) return [cleaned];
 
-  const rawSentences = cleaned.split(/(?<=[.!?۔])\s+/);
+  // Use lookbehind-free matching for full compatibility across older iOS/Android WebViews
+  const rawSentences = cleaned.match(/[^.!?۔]+[.!?۔]*/g) || [cleaned];
   const chunks: string[] = [];
 
   for (const sentence of rawSentences) {
@@ -747,9 +790,11 @@ export function splitIntoSpeechChunks(text: string, maxLength = 175): string[] {
     }
 
     // Sub-split overly long sentences at commas/semicolons or word boundaries
-    const clauses = trimmed.split(/(?<=[,;:])\s+/);
+    const clauses = trimmed.match(/[^,;:]+[,;:]*/g) || [trimmed];
     let current = '';
-    for (const clause of clauses) {
+    for (const clausePart of clauses) {
+      const clause = clausePart.trim();
+      if (!clause) continue;
       if (!current) {
         current = clause;
       } else if ((current + ' ' + clause).length <= maxLength) {
@@ -794,8 +839,8 @@ export function computePhoneticProsody(
   if (script === 'ur' || script === 'roman-ur') {
     // Slightly gentler pace & warm feminine pitch clarify Urdu/Roman Urdu syllables
     return {
-      rate: Math.max(0.72, Math.min(1.45, clampedRate * 0.95)),
-      pitch: Math.max(0.75, Math.min(1.35, clampedPitch < 0.98 ? clampedPitch : Math.max(clampedPitch, 1.04))),
+      rate: Math.max(0.72, Math.min(1.45, clampedRate * 0.94)),
+      pitch: Math.max(0.75, Math.min(1.35, clampedPitch < 0.98 ? clampedPitch : Math.max(clampedPitch, 1.05))),
     };
   }
 

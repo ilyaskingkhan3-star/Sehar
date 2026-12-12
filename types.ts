@@ -1,6 +1,7 @@
-export type UserLanguage = 'ur' | 'roman-ur' | 'en' | 'ps' | 'roman-ps';
+export type UserLanguage = 'ur' | 'roman-ur' | 'en' | 'hi' | 'sd' | 'ps' | 'roman-ps';
 
 export type ThemeMode =
+  | 'crimson-amber'
   | 'ilyas-cyber'
   | 'neural-aurora'
   | 'dynamic-mood'
@@ -11,11 +12,23 @@ export type ThemeMode =
   | 'cyber-violet'
   | 'time-of-day';
 
+export type AppearanceMode = 'dark' | 'light' | 'custom';
+export type ChatFontSize = 'small' | 'medium' | 'large';
+export type ResponseLength = 'short' | 'balanced' | 'detailed';
+export type ConversationStyle = 'warm' | 'professional' | 'concise' | 'creative';
+export type ChatBackgroundStyle = 'obsidian' | 'gold-glow' | 'olive-mist' | 'slate-minimal' | 'portrait-tint';
+
 export type ChatScriptMode = 'roman' | 'nastaliq';
 
 export type PromptRefinerMode = 'concise' | 'detailed';
 
 export type TTSEngineMode = 'auto' | 'gemini' | 'browser';
+
+export interface NotificationPreferences {
+  alarms: boolean;
+  reminders: boolean;
+  assistant: boolean;
+}
 
 export interface TTSState {
   isSpeaking: boolean;
@@ -38,9 +51,19 @@ export type SmartVoiceState =
 
 export interface UserProfile {
   name: string;
+  nickname?: string;
+  avatarUrl?: string;
   language: UserLanguage;
   voice: string;
   theme: ThemeMode;
+  appearanceMode?: AppearanceMode;
+  accentColor?: string;
+  chatBackground?: ChatBackgroundStyle;
+  fontSize?: ChatFontSize;
+  personality?: string;
+  responseLength?: ResponseLength;
+  smartResponse?: boolean;
+  conversationStyle?: ConversationStyle;
   favoriteTopics: string[];
   speechRate?: number;
   voicePitch?: number;
@@ -52,6 +75,9 @@ export interface UserProfile {
   requireApproval?: boolean;
   memoryEnabled?: boolean;
   temporaryChat?: boolean;
+  notificationsEnabled?: boolean;
+  notificationPrefs?: NotificationPreferences;
+  appLockEnabled?: boolean;
 }
 
 export interface GroundingSource {
@@ -64,6 +90,7 @@ export interface MessageMedia {
   type: 'image' | 'video' | 'file';
   name?: string;
   mimeType?: string;
+  contentText?: string;
 }
 
 export type UrfiMoodType = 
@@ -86,6 +113,7 @@ export interface Message {
   media?: MessageMedia;
   script?: ChatScriptMode;
   refinerMode?: PromptRefinerMode;
+  editedAt?: number;
 }
 
 export interface Conversation {
@@ -94,6 +122,7 @@ export interface Conversation {
   createdAt: number;
   updatedAt: number;
   messages: Message[];
+  pinned?: boolean;
 }
 
 export interface Note {
@@ -200,9 +229,15 @@ export interface LiveState {
   error?: string;
 }
 
+export type PrimaryTab = 'home' | 'chat' | 'history' | 'explore' | 'settings';
+
 export type ActiveView = 
+  | 'home'
   | 'dashboard' 
   | 'chat' 
+  | 'history'
+  | 'explore'
+  | 'live-listen'
   | 'voice' 
   | 'search' 
   | 'weather' 
@@ -222,4 +257,3 @@ export interface WakeWordConfig {
   playChime: boolean;
   sensitivity: 'loose' | 'standard' | 'strict';
 }
-

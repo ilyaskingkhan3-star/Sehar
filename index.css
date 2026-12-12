@@ -1,13 +1,127 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-futuristic: 'Orbitron', sans-serif;
+  --font-display: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-futuristic: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
   --font-nastaliq: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Urdu Typesetting', Tahoma, serif;
 }
 
 @layer base {
-  :root, [data-theme='ilyas-cyber'], [data-theme='urfi-futuristic'], [data-theme='neon-cyan'] {
+  :root,
+  [data-theme='crimson-amber'] {
+    --urfi-bg: #111114;
+    --urfi-surface: #18181D;
+    --urfi-card: #202027;
+    --urfi-card-hover: #26262F;
+    --urfi-gold: #D6B779;
+    --urfi-accent: #D6B779;
+    --urfi-olive: #263326;
+    --urfi-olive-bright: #496649;
+    --urfi-olive-text: #A8C7A8;
+    --urfi-text: #F5F0E8;
+    --urfi-text-muted: #B8B1A3;
+    --urfi-border: rgba(214, 183, 121, 0.22);
+    --urfi-border-subtle: rgba(245, 240, 232, 0.08);
+    --urfi-header-bg: rgba(17, 17, 20, 0.92);
+    --urfi-chat-font-size: 15px;
+
+    --theme-primary: #D6B779;
+    --theme-secondary: #B99757;
+    --theme-accent: #F0DDB4;
+    --theme-olive: #263326;
+    --theme-olive-soft: rgba(38, 51, 38, 0.55);
+    --theme-dark: #202027;
+    --theme-glow: rgba(214, 183, 121, 0.28);
+    --theme-glow-strong: rgba(214, 183, 121, 0.55);
+    --theme-glow-soft: rgba(214, 183, 121, 0.14);
+    --theme-border: rgba(214, 183, 121, 0.26);
+    --theme-border-subtle: rgba(214, 183, 121, 0.14);
+    --theme-bg-subtle: rgba(214, 183, 121, 0.07);
+    --theme-bg-glass: rgba(32, 32, 39, 0.92);
+    --theme-bg-panel: rgba(24, 24, 29, 0.97);
+    --theme-page-bg: #111114;
+    --theme-page-text: #F5F0E8;
+    --theme-text-secondary: #B8B1A3;
+    --theme-grid-dot: #D6B779;
+    --theme-badge-bg: rgba(214, 183, 121, 0.12);
+    --theme-text-light: #F5F0E8;
+    --theme-text-mid: #F0DDB4;
+  }
+
+  html.light,
+  [data-appearance='light'] {
+    --urfi-bg: #F6F3EC;
+    --urfi-surface: #EFEAE0;
+    --urfi-card: #FFFFFF;
+    --urfi-card-hover: #F9F7F2;
+    --urfi-gold: #9E7428;
+    --urfi-accent: #9E7428;
+    --urfi-olive: #263326;
+    --urfi-olive-bright: #344B34;
+    --urfi-olive-text: #263326;
+    --urfi-text: #161513;
+    --urfi-text-muted: #5B554B;
+    --urfi-border: rgba(158, 116, 40, 0.24);
+    --urfi-border-subtle: rgba(22, 21, 19, 0.1);
+    --urfi-header-bg: rgba(246, 243, 236, 0.94);
+
+    --theme-primary: #9E7428;
+    --theme-secondary: #7B581B;
+    --theme-accent: #263326;
+    --theme-dark: #FFFFFF;
+    --theme-border: rgba(158, 116, 40, 0.24);
+    --theme-border-subtle: rgba(22, 21, 19, 0.1);
+    --theme-bg-subtle: rgba(158, 116, 40, 0.08);
+    --theme-bg-glass: rgba(255, 255, 255, 0.94);
+    --theme-bg-panel: rgba(255, 255, 255, 0.98);
+    --theme-page-bg: #F6F3EC;
+    --theme-page-text: #161513;
+    --theme-text-secondary: #5B554B;
+    --theme-text-light: #161513;
+    --theme-text-mid: #7B581B;
+  }
+
+  [data-theme='quantum-gold'] {
+    --urfi-bg: #0A0A0E;
+    --urfi-surface: #121218;
+    --urfi-card: #191922;
+    --urfi-card-hover: #21212C;
+    --urfi-gold: #F0D492;
+    --urfi-accent: #D6B779;
+    --urfi-olive: #1E2D1E;
+    --urfi-olive-bright: #364E36;
+    --urfi-olive-text: #B4D3B4;
+    --urfi-text: #FAF6EE;
+    --urfi-text-muted: #C5BCAC;
+    --urfi-border: rgba(240, 212, 146, 0.32);
+    --urfi-border-subtle: rgba(250, 246, 238, 0.1);
+    --urfi-header-bg: rgba(10, 10, 14, 0.94);
+
+    --theme-primary: #F0D492;
+    --theme-secondary: #D6B779;
+    --theme-accent: #4A6B4A;
+    --theme-dark: #191922;
+    --theme-glow: rgba(240, 212, 146, 0.45);
+    --theme-glow-strong: rgba(240, 212, 146, 0.88);
+    --theme-glow-soft: rgba(214, 183, 121, 0.2);
+    --theme-border: rgba(240, 212, 146, 0.35);
+    --theme-border-subtle: rgba(240, 212, 146, 0.16);
+    --theme-bg-subtle: rgba(240, 212, 146, 0.09);
+    --theme-bg-glass: rgba(25, 25, 34, 0.88);
+    --theme-bg-panel: rgba(18, 18, 24, 0.97);
+    --theme-page-bg: #0A0A0E;
+    --theme-page-text: #FAF6EE;
+    --theme-text-secondary: #C5BCAC;
+    --theme-grid-dot: #F0D492;
+    --theme-badge-bg: rgba(240, 212, 146, 0.16);
+    --theme-text-light: #FAF6EE;
+    --theme-text-mid: #F0D492;
+  }
+
+  [data-theme='ilyas-cyber'], [data-theme='urfi-futuristic'], [data-theme='neon-cyan'] {
     --theme-primary: #00BFFF;
     --theme-secondary: #00E5FF;
     --theme-accent: #7C4DFF;
@@ -157,14 +271,14 @@
   }
 
   body {
-    font-family: 'Inter', sans-serif;
-    background-color: var(--theme-page-bg, #020617);
-    color: var(--theme-page-text, #f1f5f9);
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    background-color: var(--urfi-bg, #111114);
+    color: var(--urfi-text, #F5F0E8);
     overflow: hidden;
     margin: 0;
     padding: 0;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 0.4s ease, color 0.4s ease;
+    transition: background-color 0.3s ease, color 0.3s ease;
   }
 }
 
@@ -176,7 +290,7 @@
     box-shadow: 0 0 25px var(--theme-glow-strong);
   }
   .text-glow-theme {
-    text-shadow: 0 0 5px rgba(255, 255, 255, 0.7), 0 0 15px var(--theme-glow-strong), 0 0 25px var(--theme-glow);
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
   }
   .animate-pulse-slow {
     animation: pulse-slow 3s ease-in-out infinite;
@@ -194,9 +308,8 @@
     text-shadow: 0 0 8px var(--theme-glow-strong, rgba(34, 211, 238, 0.6));
   }
   .glass-panel {
-    background: var(--theme-bg-glass, rgba(15, 23, 42, 0.75));
-    backdrop-filter: blur(16px);
-    border: 1px solid var(--theme-border, rgba(6, 182, 212, 0.2));
+    background: var(--theme-bg-glass, rgba(18, 14, 11, 0.9));
+    border: 1px solid var(--theme-border, rgba(230, 194, 122, 0.26));
     transition: border-color 0.4s ease, background 0.4s ease;
   }
   .no-scrollbar::-webkit-scrollbar {

@@ -186,19 +186,28 @@ const NeuralCore: React.FC<NeuralCoreProps> = ({
   }, [mood]);
 
   // Blend theme and active mood color
+  const useThemePortraitPalette = theme === 'crimson-amber' && !isMoodShifting && !hasEmotionalFeedbackGlow;
   const primaryColor = isMoodShifting 
     ? moodEffect.primary 
     : hasEmotionalFeedbackGlow 
     ? (isCheerful ? '#10b981' : '#f43f5e') 
+    : useThemePortraitPalette
+    ? defaultPrimaryColor
     : (mood ? moodEffect.primary : defaultPrimaryColor);
   const violetColor = isMoodShifting 
     ? moodEffect.secondary 
     : hasEmotionalFeedbackGlow
     ? (isCheerful ? '#059669' : '#be123c')
+    : useThemePortraitPalette
+    ? defaultSecondaryColor
     : (mood ? moodEffect.secondary : defaultSecondaryColor);
-  const accentColor = mood ? moodEffect.accent : defaultSecondaryColor;
+  const accentColor = useThemePortraitPalette
+    ? (themeConfig.accentColor || defaultSecondaryColor)
+    : (mood ? moodEffect.accent : defaultSecondaryColor);
   const glowColor = hasEmotionalFeedbackGlow 
     ? (isCheerful ? 'rgba(16, 185, 129, 0.75)' : 'rgba(244, 63, 94, 0.75)') 
+    : useThemePortraitPalette
+    ? (themeConfig.glowColor || 'rgba(245, 176, 65, 0.72)')
     : moodEffect.glow;
 
   // Determine current operating state

@@ -1,6 +1,41 @@
 import { UrfiMoodType } from '../types';
 
-export type ThemeId = 'ilyas-cyber' | 'neural-aurora' | 'dynamic-mood' | 'urfi-futuristic' | 'dark' | 'light' | 'sunset-gold' | 'cyber-violet' | 'time-of-day';
+export type ThemeId =
+  | 'crimson-amber'
+  | 'quantum-gold'
+  | 'ilyas-cyber'
+  | 'neural-aurora'
+  | 'dynamic-mood'
+  | 'urfi-futuristic'
+  | 'dark'
+  | 'light'
+  | 'sunset-gold'
+  | 'cyber-violet'
+  | 'time-of-day';
+
+export interface PortraitBackdropOption {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export const PORTRAIT_THEME_PHOTOS: PortraitBackdropOption[] = [
+  {
+    id: 'sunbeam',
+    label: 'Sunbeam Obsidian',
+    url: '/assets/aistudio/VEGA_1793907685236_2ab4c2ef.jpg',
+  },
+  {
+    id: 'evening-street',
+    label: 'Evening Amber',
+    url: '/assets/aistudio/VEGA_1793912532737_75585eaa.jpg',
+  },
+  {
+    id: 'garden-lounge',
+    label: 'Golden Lounge',
+    url: '/assets/aistudio/VEGA_1793912314759_29618094.jpg',
+  },
+];
 
 export function getTimeOfDayInfo(): { phase: 'day' | 'evening'; hour: number } {
   const hour = new Date().getHours();
@@ -23,6 +58,7 @@ export interface ThemeConfig {
   isLight?: boolean;
   isDynamicMood?: boolean;
   previewColors: string[];
+  backgroundImage?: string;
 }
 
 export interface MoodThemePalette {
@@ -260,6 +296,35 @@ export const MOOD_THEME_PALETTES: Record<UrfiMoodType, MoodThemePalette> = {
 };
 
 export const THEMES: Record<ThemeId, ThemeConfig> = {
+  'crimson-amber': {
+    id: 'crimson-amber',
+    name: 'URFI Champagne Luxe',
+    subtitle: 'Champagne Gold & Natural Portrait',
+    badge: 'Portrait HD',
+    primaryColor: '#E6C27A',
+    secondaryColor: '#C59648',
+    accentColor: '#F6E2B3',
+    darkColor: '#16110D',
+    glowColor: 'rgba(230, 194, 122, 0.34)',
+    glowStrong: 'rgba(230, 194, 122, 0.65)',
+    personality: 'Sharp HD portrait showcase with warm champagne gold accents and natural lighting.',
+    previewColors: ['#E6C27A', '#C59648', '#F6E2B3', '#16110D'],
+    backgroundImage: '/assets/aistudio/VEGA_1793907685236_2ab4c2ef.jpg',
+  },
+  'quantum-gold': {
+    id: 'quantum-gold',
+    name: 'Quantum Gold AI Next-Gen',
+    subtitle: 'Obsidian Black & Cyber Champagne Gold Matrix',
+    badge: 'Next-Gen AI',
+    primaryColor: '#F0D492',
+    secondaryColor: '#D6B779',
+    accentColor: '#4A6B4A',
+    darkColor: '#121217',
+    glowColor: 'rgba(214, 183, 121, 0.5)',
+    glowStrong: 'rgba(240, 212, 146, 0.9)',
+    personality: 'Next-level quantum futuristic AI theme with deep obsidian backdrop, brilliant champagne gold auroras, luminous emerald green data matrix, and ultra-crisp glassmorphism cards.',
+    previewColors: ['#F0D492', '#D6B779', '#4A6B4A', '#0D0D11'],
+  },
   'ilyas-cyber': {
     id: 'ilyas-cyber',
     name: 'ILYAS AI Cyber-Tech',
@@ -390,22 +455,55 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
 };
 
-export const DEFAULT_THEME: ThemeId = 'ilyas-cyber';
+export const DEFAULT_THEME: ThemeId = 'crimson-amber';
+
+const PORTRAIT_THEME_ACTIVATION_KEY = 'urfi_portrait_theme_activated_v1';
+const PORTRAIT_SELECTION_KEY = 'urfi_portrait_backdrop_choice';
+
+export function getStoredPortraitSelection(): string {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const val = localStorage.getItem(PORTRAIT_SELECTION_KEY);
+    if (val === 'auto' || PORTRAIT_THEME_PHOTOS.some((p) => p.id === val)) {
+      return val;
+    }
+  } catch {}
+  return 'auto';
+}
+
+export function saveStoredPortraitSelection(selection: string): void {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(PORTRAIT_SELECTION_KEY, selection);
+    } catch {}
+  }
+}
 
 export function getStoredTheme(): ThemeId {
   if (typeof window === 'undefined') return DEFAULT_THEME;
-  const stored = localStorage.getItem('urfi_theme') as ThemeId;
-  if (stored && THEMES[stored]) {
-    return stored;
-  }
-  // Backwards compatibility for 'neon-cyan'
-  if (stored === ('neon-cyan' as any)) return 'urfi-futuristic';
+  try {
+    const activated = localStorage.getItem(PORTRAIT_THEME_ACTIVATION_KEY);
+    if (!activated) {
+      localStorage.setItem(PORTRAIT_THEME_ACTIVATION_KEY, '1');
+      localStorage.setItem('urfi_theme', DEFAULT_THEME);
+      return DEFAULT_THEME;
+    }
+    const stored = localStorage.getItem('urfi_theme') as ThemeId;
+    if (stored && THEMES[stored]) {
+      return stored;
+    }
+    // Backwards compatibility for 'neon-cyan'
+    if (stored === ('neon-cyan' as any)) return 'urfi-futuristic';
+  } catch {}
   return DEFAULT_THEME;
 }
 
 export function saveStoredTheme(theme: ThemeId): void {
   if (typeof window !== 'undefined') {
-    localStorage.setItem('urfi_theme', theme);
+    try {
+      localStorage.setItem(PORTRAIT_THEME_ACTIVATION_KEY, '1');
+      localStorage.setItem('urfi_theme', theme);
+    } catch {}
   }
 }
 
@@ -443,9 +541,11 @@ export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void 
   if (theme === 'light') {
     root.classList.remove('dark');
     root.classList.add('light');
+    root.setAttribute('data-appearance', 'light');
   } else {
     root.classList.remove('light');
     root.classList.add('dark');
+    root.setAttribute('data-appearance', 'dark');
   }
 
   // Handle Dynamic Mood Accent Color Palette
@@ -497,6 +597,43 @@ export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void 
   }
 }
 
+export function applyAppearancePreferences(opts: {
+  appearanceMode?: 'dark' | 'light' | 'custom';
+  accentColor?: string;
+  fontSize?: 'small' | 'medium' | 'large';
+}): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const mode = opts.appearanceMode || 'dark';
+
+  if (mode === 'light') {
+    root.classList.remove('dark');
+    root.classList.add('light');
+    root.setAttribute('data-appearance', 'light');
+  } else {
+    root.classList.remove('light');
+    root.classList.add('dark');
+    root.setAttribute('data-appearance', mode);
+  }
+
+  const accent = opts.accentColor?.trim();
+  if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
+    root.style.setProperty('--urfi-accent', accent);
+    if (mode !== 'light') {
+      root.style.setProperty('--urfi-gold', accent);
+    } else {
+      root.style.removeProperty('--urfi-gold');
+    }
+  } else {
+    root.style.removeProperty('--urfi-accent');
+    root.style.removeProperty('--urfi-gold');
+  }
+
+  const fontPx =
+    opts.fontSize === 'small' ? '13.5px' : opts.fontSize === 'large' ? '17px' : '15px';
+  root.style.setProperty('--urfi-chat-font-size', fontPx);
+}
+
 export interface ParsedThemeCommand {
   isThemeIntent: boolean;
   themeId?: ThemeId;
@@ -505,6 +642,18 @@ export interface ParsedThemeCommand {
 }
 
 const THEME_ALIAS_MAP: Array<{ id: ThemeId; patterns: RegExp[] }> = [
+  {
+    id: 'crimson-amber',
+    patterns: [
+      /\bportrait\s*(?:luxe|theme|mode|hd)?\b/i,
+      /\bchampagne\s*(?:gold|luxe|theme|mode)?\b/i,
+      /\bcrimson\s*(?:amber|rose)?\b/i,
+      /\burfi\s*(?:portrait|champagne)\b/i,
+      /\bphoto\s*(?:theme|mode)\b/i,
+      /\bcustom\s*theme\b/i,
+      /\bmera\s*theme\b/i,
+    ],
+  },
   {
     id: 'sunset-gold',
     patterns: [
