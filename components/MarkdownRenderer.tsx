@@ -16,19 +16,19 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
   };
 
   return (
-    <div className="my-2.5 rounded-xl overflow-hidden border border-[var(--urfi-border)] bg-[#0C0C0F] text-[#F5F0E8]">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#17171D] border-b border-white/10 text-[11px] font-mono text-[#B8B1A3]">
+    <div className="my-3 rounded-xl overflow-hidden border border-[var(--urfi-border)] bg-[var(--urfi-surface)] text-[var(--urfi-text)]">
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--urfi-card)] border-b border-[var(--urfi-border)] text-[11px] font-mono text-[var(--urfi-text-muted)]">
         <span className="uppercase tracking-wider">{language || 'code'}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-white/10 text-[#D6B779] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md hover:bg-[var(--urfi-accent-soft)] text-[var(--urfi-accent)] transition-colors cursor-pointer"
         >
-          {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copied ? 'Copied' : 'Copy code'}</span>
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto text-xs sm:text-[13px] leading-relaxed font-mono text-[#F5F0E8]">
+      <pre className="p-3.5 overflow-x-auto text-xs sm:text-[13px] leading-relaxed font-mono text-[var(--urfi-text)]">
         <code>{code}</code>
       </pre>
     </div>
@@ -36,7 +36,6 @@ const CodeBlock: React.FC<{ language: string; code: string }> = ({ language, cod
 };
 
 function renderInlineText(text: string, highlightQuery?: string): React.ReactNode[] {
-  // Split inline code first, then bold/italic, then links
   const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g);
   return tokens.map((token, idx) => {
     if (!token) return null;
@@ -45,7 +44,7 @@ function renderInlineText(text: string, highlightQuery?: string): React.ReactNod
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-black/25 border border-[var(--urfi-border)] font-mono text-[0.9em] text-[var(--urfi-gold)]"
+          className="px-1.5 py-0.5 rounded bg-[var(--urfi-surface)] border border-[var(--urfi-border)] font-mono text-[0.88em] text-[var(--urfi-accent)]"
         >
           {token.slice(1, -1)}
         </code>
@@ -76,7 +75,7 @@ function renderInlineText(text: string, highlightQuery?: string): React.ReactNod
           href={linkMatch[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="underline decoration-[var(--urfi-gold)] underline-offset-2 text-[var(--urfi-gold)] hover:opacity-85"
+          className="underline decoration-[var(--urfi-accent)] underline-offset-2 text-[var(--urfi-accent)] hover:opacity-85"
         >
           {linkMatch[1]}
         </a>
@@ -94,7 +93,7 @@ function applyHighlight(text: string, query?: string): React.ReactNode {
   const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
   return parts.map((part, idx) =>
     part.toLowerCase() === q.toLowerCase() ? (
-      <mark key={idx} className="px-0.5 rounded bg-[var(--urfi-gold)] text-[#111114]">
+      <mark key={idx} className="px-0.5 rounded bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)]">
         {part}
       </mark>
     ) : (
@@ -148,10 +147,10 @@ const renderMarkdownLines = (block: string, highlightQuery?: string): React.Reac
       const level = headingMatch[1].length;
       const headingClass =
         level === 1
-          ? 'text-base sm:text-lg font-bold mt-2.5 mb-1 text-[var(--urfi-gold)]'
+          ? 'text-base sm:text-lg font-bold mt-3 mb-1 text-[var(--urfi-text)]'
           : level === 2
-          ? 'text-sm sm:text-base font-semibold mt-2 mb-1 text-[var(--urfi-gold)]'
-          : 'text-sm font-semibold mt-1.5 mb-0.5';
+          ? 'text-sm sm:text-base font-semibold mt-2.5 mb-1 text-[var(--urfi-text)]'
+          : 'text-sm font-semibold mt-2 mb-0.5 text-[var(--urfi-text)]';
       nodes.push(
         <div key={`h-${idx}`} className={headingClass}>
           {renderInlineText(headingMatch[2], highlightQuery)}
@@ -186,7 +185,7 @@ const renderMarkdownLines = (block: string, highlightQuery?: string): React.Reac
       nodes.push(
         <blockquote
           key={`q-${idx}`}
-          className="pl-3 border-l-2 border-[var(--urfi-gold)] opacity-90 my-1.5 italic"
+          className="pl-3 border-l-2 border-[var(--urfi-accent)] opacity-90 my-1.5 italic"
         >
           {renderInlineText(quoteMatch[1], highlightQuery)}
         </blockquote>

@@ -107,25 +107,22 @@ export const ImageUnderstandingView: React.FC<ImageUnderstandingViewProps> = ({ 
       {!imageFile ? (
         <div
           onClick={() => fileInputRef.current?.click()}
-          className="border-2 border-dashed border-[var(--theme-border)] hover:border-[var(--theme-primary)] rounded-3xl p-10 text-center cursor-pointer glass-panel transition-all space-y-4 group"
+          className="border-2 border-dashed border-[var(--urfi-border)] hover:border-[var(--urfi-accent)] rounded-3xl p-8 sm:p-10 text-center cursor-pointer bg-[var(--urfi-card)] transition-colors space-y-4 group"
         >
-          <div className="w-16 h-16 rounded-full bg-[var(--theme-badge-bg)] text-[var(--theme-primary)] flex items-center justify-center mx-auto group-hover:scale-110 transition-transform">
+          <div className="w-16 h-16 rounded-full bg-[var(--urfi-accent-soft)] text-[var(--urfi-accent)] flex items-center justify-center mx-auto group-hover:scale-105 transition-transform">
             <Camera className="w-8 h-8" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">
+            <h3 className="text-base font-semibold text-[var(--urfi-text)]">
               {isUrdu ? 'تصویر منتخب کریں یا یہاں ڈراپ کریں' : isRoman ? 'Image select karein ya drop karein' : 'Select or drop an image'}
             </h3>
-            <p className="text-xs text-slate-400 mt-1">
-              JPG, PNG, WebP • Screenshots, documents, objects, nature
+            <p className="text-xs text-[var(--urfi-text-muted)] mt-1">
+              JPG, PNG, WebP · Screenshots, documents, objects, photos
             </p>
           </div>
           <button
             type="button"
-            className="px-5 py-2 rounded-full font-bold text-xs text-slate-950 transition-all inline-flex items-center gap-2 shadow-lg"
-            style={{
-              backgroundColor: 'var(--theme-primary)',
-            }}
+            className="min-h-[44px] px-5 py-2 rounded-xl font-semibold text-xs bg-[var(--urfi-accent)] hover:bg-[var(--urfi-accent-hover)] text-[var(--urfi-accent-contrast)] transition-all inline-flex items-center gap-2 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>{isUrdu ? 'فائل منتخب کریں' : 'Choose Image'}</span>
@@ -133,20 +130,20 @@ export const ImageUnderstandingView: React.FC<ImageUnderstandingViewProps> = ({ 
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Image Preview & Query */}
-          <div className="p-6 rounded-3xl glass-panel border border-[var(--theme-border)] shadow-xl grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-            <div className="relative rounded-2xl overflow-hidden max-h-[300px] border border-white/10 flex items-center justify-center bg-black/40">
+          <div className="p-5 sm:p-6 rounded-3xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] shadow-lg grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+            <div className="relative rounded-2xl overflow-hidden max-h-[300px] border border-[var(--urfi-border)] flex items-center justify-center bg-[var(--urfi-surface)]">
               <img
                 src={imageFile.url}
                 alt="Uploaded"
                 className="max-h-[300px] w-auto object-contain"
               />
               <button
+                type="button"
                 onClick={() => {
                   setImageFile(null);
                   setResult(null);
                 }}
-                className="absolute top-2 right-2 p-1.5 rounded-full bg-slate-950/80 hover:bg-slate-950 text-white cursor-pointer"
+                className="absolute top-2 right-2 p-2 rounded-full bg-black/70 hover:bg-black text-white cursor-pointer"
                 title="Remove"
               >
                 <X className="w-4 h-4" />
@@ -154,7 +151,7 @@ export const ImageUnderstandingView: React.FC<ImageUnderstandingViewProps> = ({ 
             </div>
 
             <div className="space-y-4">
-              <h3 className="text-sm font-mono uppercase tracking-widest text-[var(--theme-primary)] font-bold">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--urfi-accent)]">
                 {isUrdu ? 'تصویر کے متعلق کیا جاننا چاہتے ہیں؟' : 'What would you like to ask?'}
               </h3>
 
@@ -164,76 +161,75 @@ export const ImageUnderstandingView: React.FC<ImageUnderstandingViewProps> = ({ 
                   return (
                     <button
                       key={i}
+                      type="button"
                       onClick={() => handleAnalyze(qa.prompt)}
                       disabled={isLoading}
-                      className="w-full text-left p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 transition-all flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
+                      className="w-full min-h-[44px] text-left p-3 rounded-xl bg-[var(--urfi-surface)] hover:border-[var(--urfi-accent)] border border-[var(--urfi-border)] text-xs text-[var(--urfi-text)] transition-colors flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
                     >
-                      <Icon className="w-4 h-4 text-[var(--theme-primary)] shrink-0" />
+                      <Icon className="w-4 h-4 text-[var(--urfi-accent)] shrink-0" />
                       <span className="font-medium">{qa.title}</span>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Custom question input */}
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={isUrdu ? 'اپنا مخصوص سوال پوچھیں...' : 'Ask your custom question...'}
-                  className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-[var(--theme-primary)]"
+                  className="flex-1 min-h-[44px] bg-[var(--urfi-input)] border border-[var(--urfi-border)] rounded-xl px-3 py-2 text-xs text-[var(--urfi-text)] placeholder:text-[var(--urfi-text-muted)] outline-none focus:border-[var(--urfi-accent)]"
                 />
                 <button
+                  type="button"
                   onClick={() => handleAnalyze()}
                   disabled={isLoading || !query.trim()}
-                  className="px-4 py-2 rounded-xl font-bold text-xs text-slate-950 transition-all cursor-pointer disabled:opacity-50"
-                  style={{
-                    backgroundColor: 'var(--theme-primary)',
-                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl font-semibold text-xs bg-[var(--urfi-accent)] hover:bg-[var(--urfi-accent-hover)] text-[var(--urfi-accent-contrast)] transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {isLoading ? '...' : (isUrdu ? 'تجزیہ' : 'Ask')}
+                  {isLoading ? '...' : isUrdu ? 'تجزیہ' : 'Ask'}
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Analysis Result */}
           {isLoading && (
-            <div className="p-8 rounded-3xl glass-panel border border-[var(--theme-border-subtle)] text-center space-y-3">
-              <Sparkles className="w-8 h-8 mx-auto text-[var(--theme-primary)] animate-spin" />
-              <p className="text-xs text-slate-300">
+            <div className="p-8 rounded-3xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] text-center space-y-3">
+              <Sparkles className="w-7 h-7 mx-auto text-[var(--urfi-accent)] animate-spin" />
+              <p className="text-xs text-[var(--urfi-text-muted)]">
                 {isUrdu ? 'عرفی تصویر کا بغور جائزہ لے رہی ہے...' : isRoman ? 'Urfi tasveer ka tajziya kar rahi hai...' : 'Analyzing visible image details...'}
               </p>
             </div>
           )}
 
           {result && (
-            <div className="p-6 rounded-3xl glass-panel border border-[var(--theme-border)] shadow-xl space-y-3">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                <span className="text-xs font-mono uppercase tracking-wider text-[var(--theme-primary)] font-bold flex items-center gap-1.5">
+            <div className="p-5 sm:p-6 rounded-3xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] shadow-lg space-y-3">
+              <div className="flex items-center justify-between border-b border-[var(--urfi-border-subtle)] pb-2.5">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--urfi-accent)] flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>{isUrdu ? 'عرفی کا بصری تجزیہ' : 'URFI Visual Analysis'}</span>
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => speakText(result, profile.language, profile.voice, profile.speechRate || 1.0)}
-                    className="p-1.5 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] cursor-pointer"
                     title="Speak"
                   >
                     <Volume2 className="w-4 h-4" />
                   </button>
                   <button
+                    type="button"
                     onClick={handleCopy}
-                    className="p-1.5 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] cursor-pointer"
                     title="Copy"
                   >
-                    {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                    {copied ? <Check className="w-4 h-4 text-[var(--urfi-accent)]" /> : <Copy className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              <div className="text-sm leading-relaxed text-slate-200 whitespace-pre-wrap font-sans">
+              <div className="text-sm leading-relaxed text-[var(--urfi-text)] whitespace-pre-wrap">
                 {result}
               </div>
             </div>

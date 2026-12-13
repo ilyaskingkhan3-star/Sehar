@@ -12,7 +12,11 @@
 import { SmartVoiceState, UserLanguage, Message } from '../types';
 import { ttsEngine, cleanTextForTTS } from './ttsEngine';
 import { playWakeChime, matchesWakeWord, extractCommandAfterWakeWord } from './wakeWordService';
-import { withPermanentFemalePersona, enforceFeminineSelfReferences } from './femalePersona';
+import {
+  withPermanentFemalePersona,
+  enforceFeminineSelfReferences,
+  normalizeFemaleVoiceName,
+} from './femalePersona';
 
 export type VoiceCaptureEngine = 'speech-recognition' | 'audio-recorder';
 
@@ -113,6 +117,7 @@ export class VoiceListeningSystem {
   private sessionStartedAt = 0;
   private hasSpokenInTurn = false;
   private isManualStop = false;
+  private isMicMuted = false;
   private lastAssistantResponse = '';
   private sessionSeq = 0;
 
@@ -122,7 +127,10 @@ export class VoiceListeningSystem {
     getSystemPrompt: () => string,
     getConversationHistory: () => Message[]
   ) {
-    this.config = config;
+    this.config = {
+      ...config,
+      voiceName: normalizeFemaleVoiceName(config.voiceName),
+    };
     this.events = events;
     this.getSystemPrompt = getSystemPrompt;
     this.getConversationHistory = getConversationHistory;
@@ -138,6 +146,50 @@ export class VoiceListeningSystem {
 
   public getState(): SmartVoiceState {
     return this.state;
+  }
+
+  public getMicMuted(): boolean {
+    return this.isMicMuted;
+  }
+
+  public isHandsFreeContinuous(): boolean {
+    return this.config.handsFreeContinuous;
+  }
+
+  public setMicMuted(muted: boolean): void {
+    this.isMicMuted = muted;
+    if (this.mediaStream) {
+      try {
+        this.mediaStream.getAudioTracks().forEach((track) => {
+          track.enabled = !muted;
+        });
+      } catch (_) {}
+    }
+    if (muted) {
+      if (this.silenceTimer) {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
+      }
+      this.events.onAudioLevel(0);
+      if (this.recognition && this.isRecognitionRunning) {
+        try {
+          this.recognition.abort();
+        } catch (_) {}
+      }
+      if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+        try {
+          this.mediaRecorder.pause();
+        } catch (_) {}
+      }
+    } else if (this.state === 'LISTENING' && !this.isManualStop) {
+      if (this.captureEngine === 'audio-recorder' && this.mediaRecorder?.state === 'paused') {
+        try {
+          this.mediaRecorder.resume();
+        } catch (_) {}
+      } else if (this.captureEngine === 'speech-recognition' && !this.isRecognitionRunning) {
+        this.startNativeSpeechRecognition(this.sessionSeq);
+      }
+    }
   }
 
   public getCaptureEngine(): VoiceCaptureEngine {
@@ -157,7 +209,11 @@ export class VoiceListeningSystem {
 
   public updateConfig(newConfig: Partial<VoiceSystemConfig>) {
     const langChanged = Boolean(newConfig.language && newConfig.language !== this.config.language);
-    this.config = { ...this.config, ...newConfig };
+    this.config = {
+      ...this.config,
+      ...newConfig,
+      voiceName: normalizeFemaleVoiceName(newConfig.voiceName ?? this.config.voiceName),
+    };
     if (langChanged && this.recognition) {
       this.updateRecognitionLanguage(this.config.language);
       if (this.state === 'LISTENING' && this.captureEngine === 'speech-recognition') {
@@ -309,8 +365,11 @@ export class VoiceListeningSystem {
     const dataArray = new Uint8Array(this.analyserNode.frequencyBinCount);
 
     const checkLevel = () => {
-      if (!this.analyserNode || this.state !== 'LISTENING') {
+      if (!this.analyserNode || this.state !== 'LISTENING' || this.isMicMuted) {
         this.events.onAudioLevel(0);
+        if (this.state === 'LISTENING' && this.isMicMuted) {
+          this.animFrameId = requestAnimationFrame(checkLevel);
+        }
         return;
       }
 
@@ -444,7 +503,7 @@ export class VoiceListeningSystem {
 
       rec.onend = () => {
         this.isRecognitionRunning = false;
-        if (activeSeq !== this.sessionSeq || this.isManualStop || this.state !== 'LISTENING') {
+        if (activeSeq !== this.sessionSeq || this.isManualStop || this.state !== 'LISTENING' || this.isMicMuted) {
           return;
         }
 
@@ -954,6 +1013,7 @@ export class VoiceListeningSystem {
     const activeSeq = this.sessionSeq;
 
     this.isManualStop = false;
+    this.isMicMuted = false;
     this.committedTranscript = '';
     this.sessionFinalTranscript = '';
     this.interimTranscript = '';

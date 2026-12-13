@@ -2,11 +2,13 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   Alarm,
   Conversation,
+  FavoriteAnswer,
   Message,
   Note,
   PrimaryTab,
   SmartVoiceState,
   Task,
+  UrfiMoodType,
   UserProfile,
 } from './types';
 import {
@@ -33,10 +35,10 @@ import TasksView from './components/TasksView';
 import { NotesView } from './components/NotesView';
 import { GoogleDriveModal } from './components/GoogleDriveModal';
 import { SmartChatView, SmartChatAttachment } from './components/SmartChatView';
-import { HistoryView } from './components/HistoryView';
-import { LiveListenView } from './components/LiveListenView';
+import { HistoryView, HistoryFilterTab } from './components/HistoryView';
+import { LiveListenView, LiveConversationTurn } from './components/LiveListenView';
 import { ExploreView } from './components/ExploreView';
-import { SettingsPage } from './components/SettingsPage';
+import { SettingsPage, SettingsSectionTarget } from './components/SettingsPage';
 import { AppLockScreen } from './components/AppLockScreen';
 import {
   clearAllUserData,
@@ -45,11 +47,13 @@ import {
   getActiveConversationId,
   getStoredAlarms,
   getStoredConversations,
+  getStoredFavorites,
   getStoredNotes,
   getStoredProfile,
   getStoredTasks,
   saveStoredAlarms,
   saveStoredConversations,
+  saveStoredFavorites,
   saveStoredNotes,
   saveStoredProfile,
   saveStoredTasks,
@@ -58,8 +62,10 @@ import {
 import { mergeNotes, mergeTasks } from './services/backupService';
 import {
   enforceFeminineSelfReferences,
+  normalizeFemaleVoiceName,
   withPermanentFemalePersona,
 } from './services/femalePersona';
+import { analyzeUrduSentiment } from './services/sentimentService';
 import {
   createAlarmFromDate,
   createAlarmFromRelativeMinutes,
@@ -78,21 +84,28 @@ import {
   AlarmClock,
   AudioLines,
   Bell,
+  Bookmark,
   BookOpen,
   CheckSquare,
   Compass,
   Cpu,
   FileText,
-  HardDrive,
+  HelpCircle,
   History,
   Home,
+  Info,
   Languages,
+  Menu,
   MessageSquare,
   MessageSquarePlus,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   Settings,
   Sparkles,
+  Star,
+  User,
   X,
 } from 'lucide-react';
 
@@ -103,26 +116,23 @@ const App: React.FC = () => {
   const [activeRoute, setActiveRoute] = useState<AppRoute>('home');
   const [isLocked, setIsLocked] = useState<boolean>(() => isAppLockEnabled());
 
-  const [currentTheme, setCurrentTheme] = useState<ThemeId>(() => {
-    try {
-      const stored = localStorage.getItem('urfi_theme');
-      if (stored === 'quantum-gold' || !stored) {
-        localStorage.setItem('urfi_theme', 'quantum-gold');
-        return 'quantum-gold';
-      }
-      return getStoredTheme();
-    } catch {
-      return 'quantum-gold';
-    }
-  });
+  // Navigation Drawer / Desktop Sidebar State
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [historyInitialTab, setHistoryInitialTab] = useState<HistoryFilterTab>('all');
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionTarget | null>(null);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+
+  const [currentTheme, setCurrentTheme] = useState<ThemeId>(() => getStoredTheme());
   const [portraitSelection, setPortraitSelection] = useState<string>(getStoredPortraitSelection);
   const [activePortraitIdx, setActivePortraitIdx] = useState<number>(0);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  // Conversations & Active Chat
+  // Conversations, Favorites & Active Chat
   const [conversations, setConversations] = useState<Conversation[]>(() => getStoredConversations());
+  const [favorites, setFavorites] = useState<FavoriteAnswer[]>(() => getStoredFavorites());
   const [activeConversationId, setActiveConvIdState] = useState<string | null>(() => {
     const storedId = getActiveConversationId();
     const list = getStoredConversations();
@@ -137,6 +147,10 @@ const App: React.FC = () => {
   const [apiError, setApiError] = useState<string | null>(null);
   const [useSearch, setUseSearch] = useState(false);
   const [isThinkingMode, setIsThinkingMode] = useState(false);
+  const [activeMood, setActiveMood] = useState<UrfiMoodType>('neutral');
+  const activeMoodRef = useRef<UrfiMoodType>('neutral');
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const streamingTextRef = useRef<string>('');
 
   // Live Listen State
   const [voiceState, setVoiceState] = useState<SmartVoiceState>('IDLE');
@@ -144,6 +158,9 @@ const App: React.FC = () => {
   const [voiceAudioLevel, setVoiceAudioLevel] = useState<number>(0);
   const [voiceTranscript, setVoiceTranscript] = useState<string>('');
   const [voiceReply, setVoiceReply] = useState<string>('');
+  const [liveTurns, setLiveTurns] = useState<LiveConversationTurn[]>([]);
+  const [micMuted, setMicMuted] = useState<boolean>(false);
+  const [speakerMuted, setSpeakerMuted] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
   // Tasks, Alarms, Notes, Drive
@@ -180,17 +197,26 @@ const App: React.FC = () => {
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isDriveOpen, setIsDriveOpen] = useState(false);
 
-  // Sync theme & appearance live
+  // Sync theme & appearance live + watch system color-scheme changes
   useEffect(() => {
-    applyThemeToDocument(currentTheme);
-    applyAppearancePreferences({
-      appearanceMode: profile.appearanceMode || 'dark',
-      accentColor: profile.accentColor,
-      fontSize: profile.fontSize || 'medium',
-    });
+    const syncAppearance = () => {
+      applyThemeToDocument(currentTheme);
+      applyAppearancePreferences({
+        appearanceMode: profile.appearanceMode || 'dark',
+        accentColor: profile.accentColor,
+        fontSize: profile.fontSize || 'medium',
+      });
+    };
+    syncAppearance();
+
+    if (typeof window !== 'undefined' && window.matchMedia && profile.appearanceMode === 'system') {
+      const mql = window.matchMedia('(prefers-color-scheme: light)');
+      mql.addEventListener('change', syncAppearance);
+      return () => mql.removeEventListener('change', syncAppearance);
+    }
   }, [currentTheme, profile.appearanceMode, profile.accentColor, profile.fontSize]);
 
-  // Auto-save conversations
+  // Auto-save conversations & favorites
   useEffect(() => {
     if (!profile.temporaryChat) {
       saveStoredConversations(conversations);
@@ -198,8 +224,16 @@ const App: React.FC = () => {
   }, [conversations, profile.temporaryChat]);
 
   useEffect(() => {
+    saveStoredFavorites(favorites);
+  }, [favorites]);
+
+  useEffect(() => {
     setActiveConversationId(activeConversationId);
   }, [activeConversationId]);
+
+  useEffect(() => {
+    streamingTextRef.current = streamingText;
+  }, [streamingText]);
 
   // Network listeners
   useEffect(() => {
@@ -350,27 +384,30 @@ const App: React.FC = () => {
     alarmsRef.current = alarms;
   }, [alarms]);
 
-  const scheduleNewAlarm = useCallback((newAlarm: Alarm) => {
-    setAlarms((prev) => {
-      const updated = [newAlarm, ...prev];
-      alarmsRef.current = updated;
-      saveStoredAlarms(updated);
-      syncCloudWorkspace({ alarms: updated });
-      return updated;
-    });
-    if (profile.notificationsEnabled !== false && profile.notificationPrefs?.alarms !== false) {
-      requestAlarmNotificationPermission().catch(() => {});
-    }
-    const timeLabel = formatAlarmTime12h(newAlarm.time);
-    const dateLabel = formatAlarmDateLabel(newAlarm.date);
-    setAlarmToast({
-      timeLabel,
-      message: `Alarm set for ${timeLabel} (${dateLabel})`,
-    });
-    setTimeout(() => {
-      setAlarmToast((curr) => (curr?.timeLabel === timeLabel ? null : curr));
-    }, 5000);
-  }, [profile.notificationsEnabled, profile.notificationPrefs]);
+  const scheduleNewAlarm = useCallback(
+    (newAlarm: Alarm) => {
+      setAlarms((prev) => {
+        const updated = [newAlarm, ...prev];
+        alarmsRef.current = updated;
+        saveStoredAlarms(updated);
+        syncCloudWorkspace({ alarms: updated });
+        return updated;
+      });
+      if (profile.notificationsEnabled !== false && profile.notificationPrefs?.alarms !== false) {
+        requestAlarmNotificationPermission().catch(() => {});
+      }
+      const timeLabel = formatAlarmTime12h(newAlarm.time);
+      const dateLabel = formatAlarmDateLabel(newAlarm.date);
+      setAlarmToast({
+        timeLabel,
+        message: `Alarm set for ${timeLabel} (${dateLabel})`,
+      });
+      setTimeout(() => {
+        setAlarmToast((curr) => (curr?.timeLabel === timeLabel ? null : curr));
+      }, 5000);
+    },
+    [profile.notificationsEnabled, profile.notificationPrefs]
+  );
 
   const dismissRingingAlarm = useCallback(() => {
     if (stopAlarmAudioRef.current) {
@@ -488,15 +525,19 @@ const App: React.FC = () => {
     []
   );
 
-  // Full system instruction synced to profile
+  // Full system instruction synced to profile & activeMood
   const fullSystemInstruction = useMemo(
-    () => withPermanentFemalePersona(buildSystemInstruction(profile)),
-    [profile]
+    () => withPermanentFemalePersona(buildSystemInstruction(profile, activeMood)),
+    [profile, activeMood]
   );
 
   const systemInstructionRef = useRef<string>(fullSystemInstruction);
   const messagesRef = useRef<Message[]>(activeMessages);
   const appendMessagesRef = useRef(appendMessagesToConversation);
+
+  useEffect(() => {
+    activeMoodRef.current = activeMood;
+  }, [activeMood]);
 
   useEffect(() => {
     systemInstructionRef.current = fullSystemInstruction;
@@ -516,12 +557,12 @@ const App: React.FC = () => {
     const voiceSystem = new VoiceListeningSystem(
       {
         language: profile.language,
-        voiceName: profile.voice || 'Kore',
+        voiceName: normalizeFemaleVoiceName(profile.voice || 'Kore'),
         speechRate: profile.speechRate || 1.0,
         voicePitch: profile.voicePitch || 1.05,
         wakeWordEnabled: false,
         wakeWordPhrase: 'Hey Urfi',
-        handsFreeContinuous: true,
+        handsFreeContinuous: profile.handsFreeContinuous ?? true,
         silenceTimeoutMs: 1500,
       },
       {
@@ -533,14 +574,33 @@ const App: React.FC = () => {
         onTranscript: (transcript, isFinal) => {
           setVoiceTranscript(transcript);
           if (isFinal && transcript.trim()) {
+            const clean = transcript.trim();
+            const sent = analyzeUrduSentiment(clean, {
+              userInput: clean,
+              currentMood: activeMoodRef.current,
+            });
+            setActiveMood(sent.mood);
+            setLiveTurns((prev) => [
+              ...prev.slice(-24),
+              { id: `${Date.now()}-lu`, role: 'user', text: clean, timestamp: Date.now() },
+            ]);
             appendMessagesRef.current([
-              { id: `${Date.now()}-vu`, role: 'user', text: transcript.trim(), timestamp: Date.now() },
+              { id: `${Date.now()}-vu`, role: 'user', text: clean, timestamp: Date.now() },
             ]);
           }
         },
         onAssistantResponse: (response) => {
           const femReply = enforceFeminineSelfReferences(response);
           setVoiceReply(femReply);
+          const sent = analyzeUrduSentiment(femReply, {
+            assistantOutput: femReply,
+            currentMood: activeMoodRef.current,
+          });
+          setActiveMood(sent.mood);
+          setLiveTurns((prev) => [
+            ...prev.slice(-24),
+            { id: `${Date.now()}-la`, role: 'assistant', text: femReply, timestamp: Date.now() },
+          ]);
           appendMessagesRef.current([
             { id: `${Date.now()}-va`, role: 'assistant', text: femReply, timestamp: Date.now() },
           ]);
@@ -564,30 +624,78 @@ const App: React.FC = () => {
   useEffect(() => {
     voiceSystemRef.current?.updateConfig({
       language: profile.language,
-      voiceName: profile.voice || 'Kore',
+      voiceName: normalizeFemaleVoiceName(profile.voice || 'Kore'),
       speechRate: profile.speechRate || 1.0,
       voicePitch: profile.voicePitch || 1.05,
+      handsFreeContinuous: profile.handsFreeContinuous ?? true,
     });
-  }, [profile.language, profile.voice, profile.speechRate, profile.voicePitch]);
+  }, [
+    profile.language,
+    profile.voice,
+    profile.speechRate,
+    profile.voicePitch,
+    profile.handsFreeContinuous,
+  ]);
+
+  const navigateTo = useCallback((route: AppRoute) => {
+    setActiveRoute(route);
+    setMobileDrawerOpen(false);
+    setNotifPopoverOpen(false);
+  }, []);
+
+  const handleOpenLiveListenPage = useCallback(() => {
+    setVoiceError(null);
+    navigateTo('live-listen');
+  }, [navigateTo]);
 
   const handleStartLiveListen = useCallback(async () => {
     ttsEngine.unlockAudio();
-    setActiveRoute('live-listen');
+    navigateTo('live-listen');
     setVoiceError(null);
     setVoiceTranscript('');
     setVoiceReply('');
+    setMicMuted(false);
+    voiceSystemRef.current?.setMicMuted(false);
     await voiceSystemRef.current?.startListeningSession();
-  }, []);
+  }, [navigateTo]);
 
   const handleStopLiveListen = useCallback(() => {
     voiceSystemRef.current?.stopListeningSession();
+    voiceSystemRef.current?.setMicMuted(false);
+    setMicMuted(false);
     setVoiceAudioLevel(0);
   }, []);
+
+  const handleToggleMicMute = useCallback(() => {
+    setMicMuted((prev) => {
+      const next = !prev;
+      voiceSystemRef.current?.setMicMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleSpeakerMute = useCallback(() => {
+    setSpeakerMuted((prev) => {
+      const next = !prev;
+      ttsEngine.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleContinuousVoice = useCallback(() => {
+    const next = !(profile.handsFreeContinuous ?? true);
+    handleUpdateProfile({ ...profile, handsFreeContinuous: next });
+    voiceSystemRef.current?.updateConfig({ handsFreeContinuous: next });
+  }, [profile, handleUpdateProfile]);
 
   // Chat Operations
   const handleStartNewChat = useCallback(
     (initialPrompt = '', enableSearch = false) => {
       voiceSystemRef.current?.stopListeningSession();
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
       if (profile.temporaryChat) {
         setTempMessages([]);
       } else {
@@ -605,19 +713,41 @@ const App: React.FC = () => {
       setDraftText(initialPrompt);
       setAttachment(null);
       setStreamingText('');
+      setIsGenerating(false);
       setApiError(null);
       if (enableSearch) setUseSearch(true);
-      setActiveRoute('chat');
+      navigateTo('chat');
     },
-    [profile.temporaryChat]
+    [profile.temporaryChat, navigateTo]
   );
+
+  const handleStopGenerating = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    const partial = streamingTextRef.current.trim();
+    if (partial) {
+      appendMessagesToConversation([
+        {
+          id: `${Date.now()}-a`,
+          role: 'assistant',
+          text: enforceFeminineSelfReferences(partial),
+          timestamp: Date.now(),
+        },
+      ]);
+    }
+    setStreamingText('');
+    setIsGenerating(false);
+  }, [appendMessagesToConversation]);
 
   const runAssistantTurn = useCallback(
     async (
       promptText: string,
       historyBeforeTurn: Message[],
       activeAtt: SmartChatAttachment | null,
-      convIdForAppend?: string | null
+      signal: AbortSignal,
+      turnMood?: UrfiMoodType
     ): Promise<{ text: string; sources?: any[] }> => {
       const wantsEnglish = /\b(speak in english|reply in english|answer in english|in english please)\b/i.test(
         promptText
@@ -625,6 +755,9 @@ const App: React.FC = () => {
       const langHint = wantsEnglish
         ? ' Provide this response in clear English as explicitly requested.'
         : '';
+      const turnSystemInstruction = turnMood
+        ? withPermanentFemalePersona(buildSystemInstruction(profile, turnMood)) + langHint
+        : fullSystemInstruction + langHint;
 
       if (activeAtt?.kind === 'document' && activeAtt.textContent) {
         const docAnswer = await analyzeDocument({
@@ -644,14 +777,17 @@ const App: React.FC = () => {
               { text: promptText || 'Analyze this image carefully and describe what is visible.' },
             ],
           },
-          systemInstruction: fullSystemInstruction + langHint,
+          systemInstruction: turnSystemInstruction,
           isThinkingMode,
           useSearch,
+          abortSignal: signal,
         });
-        return { text: enforceFeminineSelfReferences(res.text || 'Analysis complete.'), sources: res.sources };
+        return {
+          text: enforceFeminineSelfReferences(res.text || 'Analysis complete.'),
+          sources: res.sources,
+        };
       }
 
-      // Build multi-turn context contents
       const contents: any[] = historyBeforeTurn.slice(-10).map((m) => ({
         role: m.role === 'user' ? 'user' : 'model',
         parts: [{ text: m.text }],
@@ -664,9 +800,10 @@ const App: React.FC = () => {
       try {
         const streamRes = await streamGeminiContent({
           contents,
-          systemInstruction: fullSystemInstruction + langHint,
+          systemInstruction: turnSystemInstruction,
           isThinkingMode,
           useSearch,
+          abortSignal: signal,
           onChunk: (accumulated) => {
             setStreamingText(accumulated);
           },
@@ -676,6 +813,9 @@ const App: React.FC = () => {
           sources: streamRes.sources,
         };
       } catch (streamErr: any) {
+        if (streamErr?.name === 'AbortError' || signal.aborted) {
+          throw streamErr;
+        }
         const msg = String(streamErr?.message || '');
         if (
           msg.includes('403') ||
@@ -688,9 +828,10 @@ const App: React.FC = () => {
         }
         const fallbackRes = await generateGeminiContent({
           contents,
-          systemInstruction: fullSystemInstruction + langHint,
+          systemInstruction: turnSystemInstruction,
           isThinkingMode,
           useSearch,
+          abortSignal: signal,
         });
         return {
           text: enforceFeminineSelfReferences(fallbackRes.text || 'Main aapki baat samajh gayi hoon.'),
@@ -707,7 +848,6 @@ const App: React.FC = () => {
       const currentAtt = attachment;
       if ((!userMsgText && !currentAtt) || isGenerating) return;
 
-      // Ensure an active conversation exists if persistent
       let targetConvId = activeConversationId;
       if (!profile.temporaryChat && !targetConvId) {
         targetConvId = `conv-${Date.now()}`;
@@ -727,7 +867,6 @@ const App: React.FC = () => {
       setApiError(null);
       setStreamingText('');
 
-      // Check local alarm command
       if (!currentAtt && userMsgText) {
         const parsedAlarm = parseAlarmCommand(userMsgText);
         if (parsedAlarm.isAlarmIntent) {
@@ -760,7 +899,6 @@ const App: React.FC = () => {
           }
         }
 
-        // Check theme switching command
         const parsedTheme = parseThemeCommand(userMsgText);
         if (parsedTheme.isThemeIntent && parsedTheme.themeId) {
           handleThemeChange(parsedTheme.themeId, true);
@@ -775,7 +913,6 @@ const App: React.FC = () => {
           return;
         }
 
-        // Check Google Drive intent
         if (/^(open|show|kholo|launch)?\s*(my\s+)?google\s+drive(\s+kholo|\s+files)?$/i.test(userMsgText)) {
           setIsDriveOpen(true);
           appendMessagesToConversation(
@@ -810,26 +947,60 @@ const App: React.FC = () => {
       };
 
       const priorHistory = [...activeMessages];
+      const detectedSentiment = analyzeUrduSentiment(userMsgText, {
+        userInput: userMsgText,
+        recentMessages: priorHistory.slice(-4),
+        currentMood: activeMoodRef.current,
+      });
+      setActiveMood(detectedSentiment.mood);
+
       appendMessagesToConversation([userMessage], targetConvId);
       setIsGenerating(true);
 
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       try {
-        const result = await runAssistantTurn(userMsgText, priorHistory, currentAtt, targetConvId);
-        appendMessagesToConversation(
-          [
-            {
-              id: `${Date.now()}-a`,
-              role: 'assistant',
-              text: result.text,
-              timestamp: Date.now(),
-              sources: result.sources,
-            },
-          ],
-          targetConvId
+        const result = await runAssistantTurn(
+          userMsgText,
+          priorHistory,
+          currentAtt,
+          controller.signal,
+          detectedSentiment.mood
         );
+        if (!controller.signal.aborted) {
+          const msgId = `${Date.now()}-a`;
+          appendMessagesToConversation(
+            [
+              {
+                id: msgId,
+                role: 'assistant',
+                text: result.text,
+                timestamp: Date.now(),
+                sources: result.sources,
+              },
+            ],
+            targetConvId
+          );
+          if (profile.autoSpeak) {
+            ttsEngine.unlockAudio();
+            void ttsEngine.speak(result.text, {
+              messageId: msgId,
+              language: profile.language,
+              voice: normalizeFemaleVoiceName(profile.voice || 'Kore'),
+              rate: profile.speechRate || 1.0,
+              pitch: profile.voicePitch || 1.05,
+            });
+          }
+        }
       } catch (e: any) {
-        setApiError(e?.message || 'URFI AI se rabte mein masla aya. Dobara koshish karein.');
+        if (e?.name !== 'AbortError' && !controller.signal.aborted) {
+          setApiError(e?.message || 'URFI AI se rabte mein masla aya. Dobara koshish karein.');
+        }
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setStreamingText('');
         setIsGenerating(false);
       }
@@ -840,6 +1011,11 @@ const App: React.FC = () => {
       isGenerating,
       activeConversationId,
       profile.temporaryChat,
+      profile.autoSpeak,
+      profile.language,
+      profile.voice,
+      profile.speechRate,
+      profile.voicePitch,
       scheduleNewAlarm,
       appendMessagesToConversation,
       handleThemeChange,
@@ -866,7 +1042,6 @@ const App: React.FC = () => {
         return;
       }
 
-      // Edit and re-run from that user prompt
       const idx = activeMessages.findIndex((m) => m.id === messageId);
       if (idx < 0) return;
 
@@ -887,23 +1062,45 @@ const App: React.FC = () => {
       setIsGenerating(true);
       setApiError(null);
       setStreamingText('');
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       try {
-        const res = await runAssistantTurn(newText, truncated.slice(0, -1), null, activeConversationId);
-        appendMessagesToConversation(
-          [
-            {
-              id: `${Date.now()}-a`,
-              role: 'assistant',
-              text: res.text,
-              timestamp: Date.now(),
-              sources: res.sources,
-            },
-          ],
-          activeConversationId
+        const sent = analyzeUrduSentiment(newText, {
+          userInput: newText,
+          recentMessages: truncated.slice(-4, -1),
+          currentMood: activeMoodRef.current,
+        });
+        setActiveMood(sent.mood);
+        const res = await runAssistantTurn(
+          newText,
+          truncated.slice(0, -1),
+          null,
+          controller.signal,
+          sent.mood
         );
+        if (!controller.signal.aborted) {
+          appendMessagesToConversation(
+            [
+              {
+                id: `${Date.now()}-a`,
+                role: 'assistant',
+                text: res.text,
+                timestamp: Date.now(),
+                sources: res.sources,
+              },
+            ],
+            activeConversationId
+          );
+        }
       } catch (e: any) {
-        setApiError(e?.message || 'Edit karke regenerate karne mein masla aya.');
+        if (e?.name !== 'AbortError' && !controller.signal.aborted) {
+          setApiError(e?.message || 'Edit karke regenerate karne mein masla aya.');
+        }
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setStreamingText('');
         setIsGenerating(false);
       }
@@ -923,7 +1120,6 @@ const App: React.FC = () => {
       const idx = activeMessages.findIndex((m) => m.id === assistantMessageId);
       if (idx < 0) return;
 
-      // Find preceding user message
       let userIdx = idx - 1;
       while (userIdx >= 0 && activeMessages[userIdx].role !== 'user') {
         userIdx--;
@@ -947,23 +1143,45 @@ const App: React.FC = () => {
       setIsGenerating(true);
       setApiError(null);
       setStreamingText('');
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       try {
-        const res = await runAssistantTurn(userPrompt, historyBefore, null, activeConversationId);
-        appendMessagesToConversation(
-          [
-            {
-              id: `${Date.now()}-a`,
-              role: 'assistant',
-              text: res.text,
-              timestamp: Date.now(),
-              sources: res.sources,
-            },
-          ],
-          activeConversationId
+        const sent = analyzeUrduSentiment(userPrompt, {
+          userInput: userPrompt,
+          recentMessages: historyBefore.slice(-3),
+          currentMood: activeMoodRef.current,
+        });
+        setActiveMood(sent.mood);
+        const res = await runAssistantTurn(
+          userPrompt,
+          historyBefore,
+          null,
+          controller.signal,
+          sent.mood
         );
+        if (!controller.signal.aborted) {
+          appendMessagesToConversation(
+            [
+              {
+                id: `${Date.now()}-a`,
+                role: 'assistant',
+                text: res.text,
+                timestamp: Date.now(),
+                sources: res.sources,
+              },
+            ],
+            activeConversationId
+          );
+        }
       } catch (e: any) {
-        setApiError(e?.message || 'Jawab regenerate karne mein masla aya.');
+        if (e?.name !== 'AbortError' && !controller.signal.aborted) {
+          setApiError(e?.message || 'Jawab regenerate karne mein masla aya.');
+        }
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setStreamingText('');
         setIsGenerating(false);
       }
@@ -1005,11 +1223,41 @@ const App: React.FC = () => {
     }
   }, [profile.temporaryChat, activeConversationId]);
 
-  // History actions
-  const handleSelectConversation = useCallback((id: string) => {
-    setActiveConvIdState(id);
-    setActiveRoute('chat');
+  const handleToggleFavoriteAnswer = useCallback(
+    (msg: Message) => {
+      setFavorites((prev) => {
+        const exists = prev.some((f) => f.messageId === msg.id);
+        if (exists) {
+          return prev.filter((f) => f.messageId !== msg.id);
+        }
+        return [
+          {
+            id: `fav-${Date.now()}`,
+            messageId: msg.id,
+            conversationId: activeConversationId || undefined,
+            conversationTitle: activeConversation?.title || 'URFI Chat',
+            text: msg.text,
+            savedAt: Date.now(),
+          },
+          ...prev,
+        ];
+      });
+    },
+    [activeConversationId, activeConversation?.title]
+  );
+
+  const handleRemoveFavoriteAnswer = useCallback((id: string) => {
+    setFavorites((prev) => prev.filter((f) => f.id !== id));
   }, []);
+
+  // History actions
+  const handleSelectConversation = useCallback(
+    (id: string) => {
+      setActiveConvIdState(id);
+      navigateTo('chat');
+    },
+    [navigateTo]
+  );
 
   const handleRenameConversation = useCallback((id: string, newTitle: string) => {
     setConversations((prev) =>
@@ -1047,6 +1295,7 @@ const App: React.FC = () => {
     clearAllUserData();
     setProfile(DEFAULT_PROFILE);
     setConversations([]);
+    setFavorites([]);
     setTempMessages([]);
     setActiveConvIdState(null);
     setNotes(getStoredNotes());
@@ -1058,9 +1307,7 @@ const App: React.FC = () => {
 
   // Home 6 Smart Suggestions
   const handleHomeSuggestion = useCallback(
-    (
-      kind: 'ask' | 'translate' | 'write' | 'explain' | 'help' | 'tech'
-    ) => {
+    (kind: 'ask' | 'translate' | 'write' | 'explain' | 'help' | 'tech') => {
       const promptMap: Record<typeof kind, string> = {
         ask: '',
         translate: 'Is text ko natural Urdu aur English mein translate karein:\n',
@@ -1074,15 +1321,30 @@ const App: React.FC = () => {
     [handleStartNewChat]
   );
 
-  const homePortraitUrl = profile.avatarUrl || activePortraitPhoto.url;
+  const openHistorySection = useCallback(
+    (tab: HistoryFilterTab) => {
+      setHistoryInitialTab(tab);
+      navigateTo('history');
+    },
+    [navigateTo]
+  );
 
-  const navItems: Array<{ id: PrimaryTab; label: string; icon: React.FC<{ className?: string }> }> = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'chat', label: 'Chat', icon: MessageSquare },
-    { id: 'history', label: 'History', icon: History },
-    { id: 'explore', label: 'Explore', icon: Compass },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ];
+  const openSettingsSection = useCallback(
+    (section: SettingsSectionTarget) => {
+      setSettingsInitialSection(section);
+      navigateTo('settings');
+    },
+    [navigateTo]
+  );
+
+  const homePortraitUrl = profile.avatarUrl || activePortraitPhoto.url;
+  const recentChats = useMemo(
+    () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6),
+    [conversations]
+  );
+  const activeAlarmsCount = useMemo(() => alarms.filter((a) => a.enabled).length, [alarms]);
+  const pendingTasksCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
+  const totalNotifCount = activeAlarmsCount + pendingTasksCount;
 
   const isVoiceActive =
     voiceState === 'LISTENING' ||
@@ -1090,12 +1352,267 @@ const App: React.FC = () => {
     voiceState === 'THINKING' ||
     voiceState === 'SPEAKING';
 
+  const mobileNavItems: Array<{
+    id: AppRoute;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+  }> = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'chat', label: 'Chat', icon: MessageSquare },
+    { id: 'live-listen', label: 'Listen', icon: AudioLines },
+    { id: 'explore', label: 'Explore', icon: Compass },
+    { id: 'history', label: 'History', icon: History },
+  ];
+
+  const renderDrawerContent = (isDesktop: boolean) => (
+    <div className="flex flex-col h-full bg-[var(--urfi-surface)] text-[var(--urfi-text)] select-none">
+      {/* Drawer Header */}
+      <div className="h-14 px-3.5 flex items-center justify-between border-b border-[var(--urfi-border-subtle)] shrink-0">
+        <button
+          type="button"
+          onClick={() => navigateTo('home')}
+          className="flex items-center gap-2.5 cursor-pointer"
+        >
+          <Logo size={28} theme={currentTheme} />
+          <span className="text-sm font-semibold tracking-wide text-[var(--urfi-text)]">
+            URFI <span className="text-[var(--urfi-accent)]">AI</span>
+          </span>
+        </button>
+
+        {isDesktop ? (
+          <button
+            type="button"
+            onClick={() => setDesktopSidebarOpen(false)}
+            className="p-2 rounded-lg text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)] cursor-pointer"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(false)}
+            className="p-2 rounded-lg text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)] cursor-pointer"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Scrollable Navigation Sections */}
+      <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-5">
+        {/* MAIN */}
+        <div className="space-y-1">
+          <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--urfi-text-muted)]">
+            Main
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateTo('home')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'home'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <Home className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Home</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleStartNewChat('')}
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 text-[var(--urfi-text)] bg-[var(--urfi-card)]/70 hover:bg-[var(--urfi-card)] transition-colors cursor-pointer"
+          >
+            <MessageSquarePlus className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>New Chat</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('explore')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'explore'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <Compass className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Explore AI</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('live-listen')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'live-listen'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <AudioLines className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Live Listen</span>
+          </button>
+        </div>
+
+        {/* LIBRARY */}
+        <div className="space-y-1">
+          <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--urfi-text-muted)]">
+            Library
+          </p>
+          <button
+            type="button"
+            onClick={() => openHistorySection('all')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'history' && historyInitialTab === 'all'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <History className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Chat History</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openHistorySection('saved')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'history' && historyInitialTab === 'saved'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <Bookmark className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Saved Conversations</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openHistorySection('favorites')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center justify-between transition-colors cursor-pointer ${
+              activeRoute === 'history' && historyInitialTab === 'favorites'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <Star className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+              <span>Favorites</span>
+            </span>
+            {favorites.length > 0 && (
+              <span className="text-[11px] font-mono text-[var(--urfi-text-muted)]">
+                {favorites.length}
+              </span>
+            )}
+          </button>
+
+          {recentChats.length > 0 && (
+            <div className="pt-2 space-y-0.5">
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--urfi-text-muted)]">
+                Recent Chats
+              </p>
+              {recentChats.map((conv) => {
+                const isSelected = activeRoute === 'chat' && conv.id === activeConversationId;
+                return (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => handleSelectConversation(conv.id)}
+                    className={`w-full min-h-[36px] px-3 rounded-xl text-xs text-left truncate transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)] font-medium'
+                        : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/50'
+                    }`}
+                    title={conv.title || 'Untitled Chat'}
+                  >
+                    {conv.title || 'Untitled Chat'}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* PERSONAL */}
+        <div className="space-y-1">
+          <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--urfi-text-muted)]">
+            Personal
+          </p>
+          <button
+            type="button"
+            onClick={() => openSettingsSection('profile')}
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60 transition-colors cursor-pointer"
+          >
+            <User className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>My Profile</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openSettingsSection('appearance')}
+            className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'settings'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <Settings className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openSettingsSection('help')}
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60 transition-colors cursor-pointer"
+          >
+            <HelpCircle className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Help &amp; Support</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openSettingsSection('about')}
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60 transition-colors cursor-pointer"
+          >
+            <Info className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>About URFI</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Drawer Footer Profile Card */}
+      <div className="p-2.5 border-t border-[var(--urfi-border-subtle)] shrink-0">
+        <button
+          type="button"
+          onClick={() => openSettingsSection('profile')}
+          className="w-full p-2 rounded-xl hover:bg-[var(--urfi-card)] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+        >
+          <img
+            src={homePortraitUrl}
+            alt={profile.name || 'Ilyas'}
+            className="w-8 h-8 rounded-full object-cover object-[50%_18%] border border-[var(--urfi-border)] shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-[var(--urfi-text)] truncate">
+              {profile.name || 'Ilyas'}
+            </p>
+            <p className="text-[11px] text-[var(--urfi-text-muted)] truncate">
+              {profile.nickname || 'Khan'} · Personal Assistant
+            </p>
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div
-      className="fixed inset-0 h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300"
+      className="fixed inset-0 h-[100dvh] flex overflow-hidden transition-colors duration-200"
       style={{
-        backgroundColor: 'var(--urfi-bg, #111114)',
-        color: 'var(--urfi-text, #F5F0E8)',
+        backgroundColor: 'var(--urfi-bg, #0B132B)',
+        color: 'var(--urfi-text, #FFFFFF)',
       }}
     >
       {/* App Lock Security Overlay */}
@@ -1107,224 +1624,292 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* Top Navigation Header (Compact on mobile, full 5-route bar on desktop) */}
-      <header className="h-14 shrink-0 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 border-b border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)] z-30">
-        <button
-          type="button"
-          onClick={() => setActiveRoute('home')}
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Logo size={24} theme={currentTheme} className="shrink-0" />
-          <span className="text-base sm:text-lg font-semibold tracking-[0.22em] text-[var(--urfi-text)] leading-none">
-            URFI <span className="text-[var(--urfi-gold)] font-medium">AI</span>
-          </span>
-        </button>
+      {/* Desktop Persistent Collapsible Sidebar (#171717) */}
+      {desktopSidebarOpen && (
+        <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-[var(--urfi-border-subtle)] bg-[var(--urfi-surface)]">
+          {renderDrawerContent(true)}
+        </aside>
+      )}
 
-        {/* Desktop 5-Route Primary Navigation */}
-        <nav className="hidden md:flex items-center gap-1.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active =
-              activeRoute === item.id || (activeRoute === 'live-listen' && item.id === 'home');
-            return (
+      {/* Mobile / Tablet Slide-Over Navigation Drawer */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/65"
+            onClick={() => setMobileDrawerOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 w-72 max-w-[82vw] h-full border-r border-[var(--urfi-border)] bg-[var(--urfi-surface)] shadow-2xl pt-safe pb-safe">
+            {renderDrawerContent(false)}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Shell */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        {/* Clean Top Header */}
+        <header className="h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-3 border-b border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)] pt-safe z-30">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)] cursor-pointer"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            {!desktopSidebarOpen && (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setActiveRoute(item.id)}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[var(--urfi-olive)] text-[#F5F0E8] border border-[var(--urfi-gold)]/40'
-                    : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-white/5'
-                }`}
+                onClick={() => setDesktopSidebarOpen(true)}
+                className="hidden lg:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)] cursor-pointer"
+                title="Open sidebar"
+                aria-label="Open sidebar"
               >
-                <Icon className="w-4 h-4 text-[var(--urfi-gold)]" />
-                <span>{item.label}</span>
+                <PanelLeftOpen className="w-4 h-4" />
               </button>
-            );
-          })}
-        </nav>
+            )}
 
-        {/* Quick Utility & Profile Avatar */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setTasksInitialTab('alarms');
-              setIsTasksOpen(true);
-            }}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[var(--urfi-text-muted)] hover:text-[var(--urfi-gold)] hover:bg-white/5 transition-colors cursor-pointer"
-            title="Tasks & Alarms"
-            aria-label="Tasks & Alarms"
-          >
-            <AlarmClock className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('home')}
+              className="flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <Logo size={30} theme={currentTheme} className="shrink-0" />
+              <span className="text-sm sm:text-base font-semibold tracking-wide text-[var(--urfi-text)]">
+                URFI <span className="text-[var(--urfi-accent)]">AI</span>
+              </span>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setIsNotesOpen(true)}
-            className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[var(--urfi-text-muted)] hover:text-[var(--urfi-gold)] hover:bg-white/5 transition-colors cursor-pointer"
-            title="Saved Notes"
-            aria-label="Saved Notes"
-          >
-            <FileText className="w-4 h-4" />
-          </button>
+          {/* Right Header Controls: Notification Bell, Settings Shortcut, User Avatar */}
+          <div className="flex items-center gap-1.5 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() => setNotifPopoverOpen((v) => !v)}
+              className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)] transition-colors cursor-pointer"
+              title="Notifications"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {totalNotifCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--urfi-accent)]" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveRoute('settings')}
-            className="p-1 rounded-full border border-[var(--urfi-gold)]/55 cursor-pointer shrink-0"
-            title={`${profile.name || 'Ilyas'} — Profile & Settings`}
-            aria-label="Profile & Settings"
-          >
-            <img
-              src={homePortraitUrl}
-              alt={profile.name || 'Ilyas'}
-              className="w-7 h-7 rounded-full object-cover object-top"
-            />
-          </button>
-        </div>
-      </header>
-
-      {/* Offline Status Banner */}
-      <OfflineStatusBanner
-        isOnline={isOnline}
-        cachedCount={activeMessages.length}
-        onRetry={() => setIsOnline(navigator.onLine)}
-      />
-
-      {/* Alarm Scheduled Confirmation Toast */}
-      {alarmToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--urfi-card)] border border-[var(--urfi-gold)]/45 text-[var(--urfi-text)] text-xs shadow-2xl">
-          <AlarmClock className="w-4 h-4 shrink-0 text-[var(--urfi-gold)]" />
-          <span className="font-medium">{alarmToast.message}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setTasksInitialTab('alarms');
-              setIsTasksOpen(true);
-              setAlarmToast(null);
-            }}
-            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--urfi-gold)] text-[#111114] cursor-pointer whitespace-nowrap"
-          >
-            View
-          </button>
-          <button
-            type="button"
-            onClick={() => setAlarmToast(null)}
-            className="p-0.5 text-[var(--urfi-text-muted)] cursor-pointer"
-            aria-label="Dismiss toast"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Theme Toast */}
-      {themeToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[var(--urfi-card)] border border-[var(--urfi-gold)]/45 text-[var(--urfi-text)] text-xs shadow-2xl">
-          <Palette className="w-4 h-4 shrink-0" style={{ color: themeToast.color }} />
-          <span className="font-medium">Theme switched to {themeToast.themeName}</span>
-          <button
-            type="button"
-            onClick={() => setThemeToast(null)}
-            className="p-0.5 text-[var(--urfi-text-muted)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* ACTIVE PAGE ROUTING                                                   */}
-      {/* ===================================================================== */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        {activeRoute === 'home' && (
-          <main className="flex-1 overflow-y-auto no-scrollbar">
-            <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 flex flex-col lg:grid lg:grid-cols-12 lg:items-center lg:gap-10">
-              {/* HD Female Portrait — Crystal-Clear, Face Unobstructed */}
-              <div className="relative w-full h-[38dvh] min-h-[240px] max-h-[390px] lg:col-span-5 lg:h-[calc(100dvh-130px)] lg:max-h-[650px] shrink-0 overflow-hidden rounded-3xl border border-[var(--urfi-gold)]/28 bg-[#18181D] shadow-2xl">
-                {PORTRAIT_THEME_PHOTOS.map((photo, idx) => (
-                  <img
-                    key={photo.id}
-                    src={photo.url}
-                    alt="URFI AI Personal Assistant"
-                    loading="eager"
-                    decoding="async"
-                    style={{
-                      filter: 'brightness(1.06) contrast(1.04) saturate(1.03)',
-                    }}
-                    className={`absolute inset-0 w-full h-full object-cover object-[50%_14%] transition-opacity duration-700 ${
-                      idx === displayedPortraitIdx ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                ))}
-                {/* Subtle bottom edge blend only */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#111114]/85 via-[#111114]/30 to-transparent" />
-              </div>
-
-              {/* Greeting, 4 Main Options & 6 Smart Suggestion Cards */}
-              <div className="flex-1 lg:col-span-7 flex flex-col justify-center pt-5 lg:pt-0 space-y-5 sm:space-y-6">
-                <div className="space-y-1.5">
-                  <div className="w-10 h-[2px] bg-[var(--urfi-gold)] mb-2" aria-hidden="true" />
-                  <h1
-                    className="text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight leading-[1.12] text-[var(--urfi-text)]"
-                    style={{ fontFamily: "'Cormorant Garamond', Georgia, serif" }}
+            {notifPopoverOpen && (
+              <div className="absolute right-0 top-12 w-72 rounded-2xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] shadow-2xl p-3.5 space-y-3 z-50">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--urfi-text)]">
+                    Notifications &amp; Alerts
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setNotifPopoverOpen(false)}
+                    className="p-1 text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] cursor-pointer"
                   >
-                    Hello <span className="text-[var(--urfi-gold)]">{profile.name || 'Ilyas'}</span>, Welcome Back!
-                  </h1>
-                  <p className="text-sm sm:text-base text-[var(--urfi-text-muted)] leading-relaxed">
-                    Your intelligent personal assistant.
-                  </p>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifPopoverOpen(false);
+                      setTasksInitialTab('alarms');
+                      setIsTasksOpen(true);
+                    }}
+                    className="w-full p-2.5 rounded-xl bg-[var(--urfi-surface)] hover:bg-[var(--urfi-card-hover)] flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-[var(--urfi-text)]">
+                      <AlarmClock className="w-4 h-4 text-[var(--urfi-accent)]" />
+                      <span>Active Alarms</span>
+                    </span>
+                    <span className="font-mono text-[var(--urfi-text-muted)]">{activeAlarmsCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifPopoverOpen(false);
+                      setTasksInitialTab('tasks');
+                      setIsTasksOpen(true);
+                    }}
+                    className="w-full p-2.5 rounded-xl bg-[var(--urfi-surface)] hover:bg-[var(--urfi-card-hover)] flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-[var(--urfi-text)]">
+                      <CheckSquare className="w-4 h-4 text-[var(--urfi-accent)]" />
+                      <span>Pending Tasks</span>
+                    </span>
+                    <span className="font-mono text-[var(--urfi-text-muted)]">{pendingTasksCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifPopoverOpen(false);
+                      setIsNotesOpen(true);
+                    }}
+                    className="w-full p-2.5 rounded-xl bg-[var(--urfi-surface)] hover:bg-[var(--urfi-card-hover)] flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-[var(--urfi-text)]">
+                      <FileText className="w-4 h-4 text-[var(--urfi-accent)]" />
+                      <span>Saved Notes</span>
+                    </span>
+                    <span className="font-mono text-[var(--urfi-text-muted)]">{notes.length}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => openSettingsSection('appearance')}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)] transition-colors cursor-pointer"
+              title="Settings"
+              aria-label="Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openSettingsSection('profile')}
+              className="p-0.5 rounded-full border border-[var(--urfi-border)] hover:border-[var(--urfi-accent)] transition-colors cursor-pointer shrink-0"
+              title={`${profile.name || 'Ilyas'} — My Profile`}
+              aria-label="My Profile"
+            >
+              <img
+                src={homePortraitUrl}
+                alt={profile.name || 'Ilyas'}
+                className="w-8 h-8 rounded-full object-cover object-[50%_18%]"
+              />
+            </button>
+          </div>
+        </header>
+
+        {/* Offline Status Banner */}
+        <OfflineStatusBanner
+          isOnline={isOnline}
+          cachedCount={activeMessages.length}
+          onRetry={() => setIsOnline(navigator.onLine)}
+        />
+
+        {/* Alarm Scheduled Toast */}
+        {alarmToast && (
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--urfi-card)] border border-[var(--urfi-accent)]/50 text-[var(--urfi-text)] text-xs shadow-xl">
+            <AlarmClock className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span className="font-medium">{alarmToast.message}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setTasksInitialTab('alarms');
+                setIsTasksOpen(true);
+                setAlarmToast(null);
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)] cursor-pointer whitespace-nowrap"
+            >
+              View
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlarmToast(null)}
+              className="p-0.5 text-[var(--urfi-text-muted)] cursor-pointer"
+              aria-label="Dismiss toast"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Theme Toast */}
+        {themeToast && (
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] text-[var(--urfi-text)] text-xs shadow-xl">
+            <Palette className="w-4 h-4 shrink-0" style={{ color: themeToast.color }} />
+            <span className="font-medium">Theme switched to {themeToast.themeName}</span>
+            <button
+              type="button"
+              onClick={() => setThemeToast(null)}
+              className="p-0.5 text-[var(--urfi-text-muted)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Active View Area */}
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {activeRoute === 'home' && (
+            <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
+              <div className="max-w-3xl mx-auto flex flex-col items-center space-y-7">
+                {/* Compact Female AI Portrait + Welcome */}
+                <div className="flex flex-col items-center text-center space-y-4">
+                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border-2 border-[var(--urfi-accent)]/50 bg-[var(--urfi-card)] shadow-lg">
+                    <img
+                      src={activePortraitPhoto.url}
+                      alt="URFI Personal AI Companion"
+                      loading="eager"
+                      decoding="async"
+                      className="w-full h-full object-cover object-[50%_18%]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight text-[var(--urfi-text)]">
+                      Hello {profile.name || 'Ilyas'}!
+                    </h1>
+                    <p className="text-sm sm:text-base text-[var(--urfi-text-muted)]">
+                      Your intelligent Pakistani female AI companion.
+                    </p>
+                  </div>
                 </div>
 
-                {/* Four Main Action Buttons */}
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    id="live-listen-button"
-                    type="button"
-                    onClick={handleStartLiveListen}
-                    className={`min-h-[54px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2.5 transition-transform active:scale-[0.98] cursor-pointer shadow-lg ${
-                      isVoiceActive
-                        ? 'bg-[var(--urfi-olive)] text-[#F5F0E8] border border-[var(--urfi-gold)]'
-                        : 'bg-[var(--urfi-gold)] text-[#111114]'
-                    }`}
-                  >
-                    <AudioLines className="w-5 h-5 shrink-0" />
-                    <span>{isVoiceActive ? 'Listening…' : 'Live Listen'}</span>
-                  </button>
-
+                {/* Four Main Actions */}
+                <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                   <button
                     id="new-chat-button"
                     type="button"
                     onClick={() => handleStartNewChat('')}
-                    className="min-h-[54px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2.5 bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border border-[var(--urfi-border)] transition-transform active:scale-[0.98] cursor-pointer"
+                    className="min-h-[52px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 bg-[var(--urfi-accent)] hover:bg-[var(--urfi-accent-hover)] text-[var(--urfi-accent-contrast)] transition-colors active:scale-[0.98] cursor-pointer shadow-sm"
                   >
-                    <MessageSquarePlus className="w-5 h-5 shrink-0 text-[var(--urfi-gold)]" />
+                    <MessageSquarePlus className="w-4 h-4 shrink-0" />
                     <span>New Chat</span>
                   </button>
 
                   <button
+                    id="live-listen-button"
                     type="button"
-                    onClick={() => setActiveRoute('history')}
-                    className="min-h-[50px] px-4 py-3 rounded-2xl font-medium text-sm flex items-center justify-center gap-2.5 bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border border-[var(--urfi-border-subtle)] hover:border-[var(--urfi-border)] transition-colors cursor-pointer"
+                    onClick={handleOpenLiveListenPage}
+                    className={`min-h-[52px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 border transition-colors active:scale-[0.98] cursor-pointer ${
+                      isVoiceActive
+                        ? 'bg-[var(--urfi-accent-soft)] text-[var(--urfi-accent)] border-[var(--urfi-accent)]'
+                        : 'bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border-[var(--urfi-border)]'
+                    }`}
                   >
-                    <History className="w-4 h-4 shrink-0 text-[var(--urfi-gold)]" />
-                    <span>Chat History</span>
+                    <AudioLines className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+                    <span>{isVoiceActive ? 'Voice Call Live' : 'Live Listen'}</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setActiveRoute('explore')}
-                    className="min-h-[50px] px-4 py-3 rounded-2xl font-medium text-sm flex items-center justify-center gap-2.5 bg-[var(--urfi-olive)] hover:opacity-95 text-[#F5F0E8] border border-[var(--urfi-gold)]/30 transition-opacity cursor-pointer"
+                    onClick={() => navigateTo('explore')}
+                    className="min-h-[52px] px-4 py-3 rounded-2xl font-medium text-sm flex items-center justify-center gap-2 bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border border-[var(--urfi-border)] transition-colors cursor-pointer"
                   >
-                    <Compass className="w-4 h-4 shrink-0 text-[#D6B779]" />
+                    <Compass className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
                     <span>Explore AI</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openHistorySection('all')}
+                    className="min-h-[52px] px-4 py-3 rounded-2xl font-medium text-sm flex items-center justify-center gap-2 bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border border-[var(--urfi-border)] transition-colors cursor-pointer"
+                  >
+                    <History className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+                    <span>Chat History</span>
                   </button>
                 </div>
 
-                {/* Six Smart Suggestion Cards */}
-                <div className="space-y-2.5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--urfi-gold)]">
+                {/* Six Smart Suggestions */}
+                <div className="w-full space-y-2.5">
+                  <p className="text-xs font-medium text-[var(--urfi-text-muted)]">
                     Smart Suggestions
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1344,9 +1929,9 @@ const App: React.FC = () => {
                           key={card.id}
                           type="button"
                           onClick={() => handleHomeSuggestion(card.id)}
-                          className="min-h-[68px] p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border-subtle)] hover:border-[var(--urfi-border)] text-left flex flex-col justify-between gap-2 transition-colors active:scale-[0.98] cursor-pointer"
+                          className="min-h-[72px] p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left flex flex-col justify-between gap-2 transition-colors active:scale-[0.98] cursor-pointer"
                         >
-                          <Icon className="w-4 h-4 text-[var(--urfi-gold)] shrink-0" />
+                          <Icon className="w-4 h-4 text-[var(--urfi-accent)] shrink-0" />
                           <span className="text-xs sm:text-sm font-medium text-[var(--urfi-text)] leading-snug">
                             {card.title}
                           </span>
@@ -1356,162 +1941,174 @@ const App: React.FC = () => {
                   </div>
                 </div>
               </div>
-            </div>
-          </main>
-        )}
+            </main>
+          )}
 
-        {activeRoute === 'chat' && (
-          <SmartChatView
-            profile={profile}
-            portraitUrl={homePortraitUrl}
-            conversationTitle={activeConversation?.title || 'New Chat'}
-            messages={activeMessages}
-            streamingText={streamingText}
-            isGenerating={isGenerating}
-            apiError={apiError}
-            onDismissError={() => setApiError(null)}
-            draftText={draftText}
-            onDraftTextChange={setDraftText}
-            attachment={attachment}
-            onAttachmentChange={setAttachment}
-            useSearch={useSearch}
-            onToggleSearch={() => setUseSearch((v) => !v)}
-            isThinkingMode={isThinkingMode}
-            onToggleThinking={() => setIsThinkingMode((v) => !v)}
-            voiceState={voiceState}
-            onOpenLiveListen={handleStartLiveListen}
-            onSendMessage={handleSendMessage}
-            onNewChat={() => handleStartNewChat('')}
-            onClearChat={handleClearCurrentChat}
-            onCopyMessage={() => {}}
-            onEditMessage={handleEditMessage}
-            onDeleteMessage={handleDeleteMessage}
-            onRegenerateResponse={handleRegenerateResponse}
-            onQuickPrompt={(prompt) => handleSendMessage(prompt)}
-          />
-        )}
+          {activeRoute === 'chat' && (
+            <SmartChatView
+              profile={profile}
+              portraitUrl={activePortraitPhoto.url}
+              conversationTitle={activeConversation?.title || 'New Chat'}
+              messages={activeMessages}
+              streamingText={streamingText}
+              isGenerating={isGenerating}
+              apiError={apiError}
+              onDismissError={() => setApiError(null)}
+              draftText={draftText}
+              onDraftTextChange={setDraftText}
+              attachment={attachment}
+              onAttachmentChange={setAttachment}
+              useSearch={useSearch}
+              onToggleSearch={() => setUseSearch((v) => !v)}
+              isThinkingMode={isThinkingMode}
+              onToggleThinking={() => setIsThinkingMode((v) => !v)}
+              voiceState={voiceState}
+              onOpenLiveListen={handleOpenLiveListenPage}
+              onSendMessage={handleSendMessage}
+              onStopGenerating={handleStopGenerating}
+              onNewChat={() => handleStartNewChat('')}
+              onClearChat={handleClearCurrentChat}
+              onCopyMessage={() => {}}
+              onEditMessage={handleEditMessage}
+              onDeleteMessage={handleDeleteMessage}
+              onRegenerateResponse={handleRegenerateResponse}
+              favorites={favorites}
+              onToggleFavorite={handleToggleFavoriteAnswer}
+              onQuickPrompt={(prompt) => handleSendMessage(prompt)}
+              activeMood={activeMood}
+            />
+          )}
 
-        {activeRoute === 'history' && (
-          <HistoryView
-            conversations={conversations}
-            activeConversationId={activeConversationId}
-            onSelectConversation={handleSelectConversation}
-            onNewChat={() => handleStartNewChat('')}
-            onRenameConversation={handleRenameConversation}
-            onDeleteConversation={handleDeleteConversation}
-            onTogglePinConversation={handleTogglePinConversation}
-            onClearAllHistory={handleClearAllConversations}
-          />
-        )}
+          {activeRoute === 'history' && (
+            <HistoryView
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              favorites={favorites}
+              initialTab={historyInitialTab}
+              onSelectConversation={handleSelectConversation}
+              onNewChat={() => handleStartNewChat('')}
+              onRenameConversation={handleRenameConversation}
+              onDeleteConversation={handleDeleteConversation}
+              onTogglePinConversation={handleTogglePinConversation}
+              onClearAllHistory={handleClearAllConversations}
+              onRemoveFavorite={handleRemoveFavoriteAnswer}
+            />
+          )}
 
-        {activeRoute === 'explore' && (
-          <ExploreView
-            profile={profile}
-            onStartPromptInChat={(prompt, enableSearch) => handleStartNewChat(prompt, enableSearch)}
-            onOpenTasks={(tab) => {
-              setTasksInitialTab(tab);
-              setIsTasksOpen(true);
-            }}
-            onOpenNotes={() => setIsNotesOpen(true)}
-            onOpenDrive={() => setIsDriveOpen(true)}
-          />
-        )}
+          {activeRoute === 'explore' && (
+            <ExploreView
+              profile={profile}
+              onStartPromptInChat={(prompt, enableSearch) => handleStartNewChat(prompt, enableSearch)}
+              onOpenTasks={(tab) => {
+                setTasksInitialTab(tab);
+                setIsTasksOpen(true);
+              }}
+              onOpenNotes={() => setIsNotesOpen(true)}
+              onOpenDrive={() => setIsDriveOpen(true)}
+            />
+          )}
 
-        {activeRoute === 'settings' && (
-          <SettingsPage
-            profile={profile}
-            portraitSelection={portraitSelection}
-            onPortraitSelectionChange={handlePortraitSelectionChange}
-            onUpdateProfile={handleUpdateProfile}
-            onClearAllConversations={handleClearAllConversations}
-            onDeleteAllUserData={handleDeleteAllUserData}
-            onLockAppNow={() => setIsLocked(true)}
-            notes={notes}
-            tasks={tasks}
-            onRestoreData={handleRestoreData}
-            onOpenDriveModal={() => setIsDriveOpen(true)}
-          />
-        )}
+          {activeRoute === 'settings' && (
+            <SettingsPage
+              profile={profile}
+              portraitSelection={portraitSelection}
+              conversationsCount={conversations.length}
+              initialSection={settingsInitialSection}
+              onClearInitialSection={() => setSettingsInitialSection(null)}
+              onPortraitSelectionChange={handlePortraitSelectionChange}
+              onUpdateProfile={handleUpdateProfile}
+              onClearAllConversations={handleClearAllConversations}
+              onDeleteAllUserData={handleDeleteAllUserData}
+              onLockAppNow={() => setIsLocked(true)}
+              notes={notes}
+              tasks={tasks}
+              onRestoreData={handleRestoreData}
+              onOpenDriveModal={() => setIsDriveOpen(true)}
+            />
+          )}
 
-        {activeRoute === 'live-listen' && (
-          <LiveListenView
-            portraitUrl={homePortraitUrl}
-            userName={profile.name || 'Ilyas'}
-            voiceState={voiceState}
-            captureEngine={voiceCaptureEngine}
-            audioLevel={voiceAudioLevel}
-            transcript={voiceTranscript}
-            reply={voiceReply}
-            error={voiceError}
-            onStart={() => {
-              ttsEngine.unlockAudio();
-              setVoiceError(null);
-              void voiceSystemRef.current?.startListeningSession();
-            }}
-            onStop={handleStopLiveListen}
-            onSubmitNow={() => {
-              ttsEngine.unlockAudio();
-              void voiceSystemRef.current?.submitCurrentTurn(true);
-            }}
-            onInterrupt={() => {
-              voiceSystemRef.current?.interruptAssistant();
-            }}
-            onSwitchEngine={(engine) => {
-              ttsEngine.unlockAudio();
-              setVoiceError(null);
-              void voiceSystemRef.current?.setCaptureEngine(engine);
-            }}
-            onSendVoiceText={(text) => {
-              ttsEngine.unlockAudio();
-              setVoiceError(null);
-              void voiceSystemRef.current?.processDirectCommand(text);
-            }}
-            onOpenChat={() => {
-              handleStopLiveListen();
-              setActiveRoute('chat');
-            }}
-            onBackHome={() => {
-              handleStopLiveListen();
-              setActiveRoute('home');
-            }}
-          />
-        )}
+          {activeRoute === 'live-listen' && (
+            <LiveListenView
+              portraitUrl={activePortraitPhoto.url}
+              userName={profile.name || 'Ilyas'}
+              voiceState={voiceState}
+              captureEngine={voiceCaptureEngine}
+              audioLevel={voiceAudioLevel}
+              transcript={voiceTranscript}
+              reply={voiceReply}
+              liveTurns={liveTurns}
+              error={voiceError}
+              micMuted={micMuted}
+              speakerMuted={speakerMuted}
+              continuousVoice={profile.handsFreeContinuous ?? true}
+              activeMood={activeMood}
+              selectedVoice={normalizeFemaleVoiceName(profile.voice || 'Kore')}
+              onStart={handleStartLiveListen}
+              onStop={handleStopLiveListen}
+              onToggleMicMute={handleToggleMicMute}
+              onToggleSpeakerMute={handleToggleSpeakerMute}
+              onToggleContinuous={handleToggleContinuousVoice}
+              onSubmitNow={() => {
+                ttsEngine.unlockAudio();
+                void voiceSystemRef.current?.submitCurrentTurn(true);
+              }}
+              onInterrupt={() => {
+                voiceSystemRef.current?.interruptAssistant();
+              }}
+              onSwitchEngine={(engine) => {
+                ttsEngine.unlockAudio();
+                setVoiceError(null);
+                void voiceSystemRef.current?.setCaptureEngine(engine);
+              }}
+              onSendVoiceText={(text) => {
+                ttsEngine.unlockAudio();
+                setVoiceError(null);
+                void voiceSystemRef.current?.processDirectCommand(text);
+              }}
+              onOpenChat={() => {
+                handleStopLiveListen();
+                navigateTo('chat');
+              }}
+              onBackHome={() => {
+                handleStopLiveListen();
+                navigateTo('home');
+              }}
+            />
+          )}
+        </div>
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav
+          aria-label="Primary Navigation"
+          className="md:hidden shrink-0 border-t border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)] grid grid-cols-5 pb-safe z-30"
+        >
+          {mobileNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeRoute === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTo(item.id)}
+                className={`min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  active ? 'text-[var(--urfi-accent)]' : 'text-[var(--urfi-text-muted)]'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[11px] font-medium leading-none">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Mobile Bottom 5-Tab Navigation Bar (Thumb-Zone Ergonomics) */}
-      <nav
-        aria-label="Primary Navigation"
-        className="md:hidden shrink-0 h-16 border-t border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)] grid grid-cols-5 z-30"
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active =
-            activeRoute === item.id || (activeRoute === 'live-listen' && item.id === 'home');
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveRoute(item.id)}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                active ? 'text-[var(--urfi-gold)]' : 'text-[var(--urfi-text-muted)]'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="text-[11px] font-medium leading-none">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* ===================================================================== */}
-      {/* PRESERVED WORKSPACE MODALS (TASKS/ALARMS, NOTES, DRIVE, RINGING ALARM) */}
-      {/* ===================================================================== */}
+      {/* Preserved Workspace Modals */}
       {isTasksOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2 sm:p-4">
           <div className="w-full max-w-3xl max-h-[85vh] rounded-3xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] shadow-2xl flex flex-col overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-[var(--urfi-border-subtle)] flex justify-between items-center bg-[var(--urfi-surface)]">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-[var(--urfi-gold)] text-[#111114]">
+                <div className="p-2 rounded-xl bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)]">
                   {tasksInitialTab === 'alarms' ? (
                     <AlarmClock className="w-5 h-5" />
                   ) : (
@@ -1555,7 +2152,7 @@ const App: React.FC = () => {
           <div className="w-full max-w-3xl max-h-[85vh] rounded-3xl bg-[var(--urfi-card)] border border-[var(--urfi-border)] shadow-2xl flex flex-col overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-[var(--urfi-border-subtle)] flex justify-between items-center bg-[var(--urfi-surface)]">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-[var(--urfi-gold)] text-[#111114]">
+                <div className="p-2 rounded-xl bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)]">
                   <FileText className="w-5 h-5" />
                 </div>
                 <div>
@@ -1590,12 +2187,12 @@ const App: React.FC = () => {
 
       {ringingAlarm && (
         <div className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl bg-[var(--urfi-card)] border-2 border-[var(--urfi-gold)] shadow-2xl p-6 text-center space-y-5">
-            <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center bg-[var(--urfi-gold)] text-[#111114] shadow-lg">
+          <div className="w-full max-w-md rounded-3xl bg-[var(--urfi-card)] border-2 border-[var(--urfi-accent)] shadow-2xl p-6 text-center space-y-5">
+            <div className="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)] shadow-lg">
               <Bell className="w-8 h-8" />
             </div>
             <div className="space-y-1">
-              <p className="text-xs uppercase tracking-widest text-[var(--urfi-gold)] font-semibold">
+              <p className="text-xs uppercase tracking-widest text-[var(--urfi-accent)] font-semibold">
                 URFI Alarm Alert
               </p>
               <div className="text-4xl font-bold font-mono tabular-nums text-[var(--urfi-text)]">
@@ -1616,7 +2213,7 @@ const App: React.FC = () => {
               <button
                 type="button"
                 onClick={dismissRingingAlarm}
-                className="flex-1 py-3 px-4 rounded-xl bg-[var(--urfi-gold)] text-xs font-semibold text-[#111114] cursor-pointer"
+                className="flex-1 py-3 px-4 rounded-xl bg-[var(--urfi-accent)] text-xs font-semibold text-[var(--urfi-accent-contrast)] cursor-pointer"
               >
                 Dismiss
               </button>

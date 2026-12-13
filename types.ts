@@ -1,6 +1,7 @@
 export type UserLanguage = 'ur' | 'roman-ur' | 'en' | 'hi' | 'sd' | 'ps' | 'roman-ps';
 
 export type ThemeMode =
+  | 'navy-gold'
   | 'crimson-amber'
   | 'ilyas-cyber'
   | 'neural-aurora'
@@ -12,11 +13,20 @@ export type ThemeMode =
   | 'cyber-violet'
   | 'time-of-day';
 
-export type AppearanceMode = 'dark' | 'light' | 'custom';
+export type AppearanceMode = 'dark' | 'light' | 'system' | 'custom';
 export type ChatFontSize = 'small' | 'medium' | 'large';
 export type ResponseLength = 'short' | 'balanced' | 'detailed';
-export type ConversationStyle = 'warm' | 'professional' | 'concise' | 'creative';
-export type ChatBackgroundStyle = 'obsidian' | 'gold-glow' | 'olive-mist' | 'slate-minimal' | 'portrait-tint';
+export type ConversationStyle = 'warm' | 'professional' | 'formal' | 'casual' | 'concise' | 'creative';
+export type ChatBackgroundStyle = 'chatgpt-clean' | 'obsidian' | 'gold-glow' | 'olive-mist' | 'slate-minimal' | 'portrait-tint';
+
+export interface FavoriteAnswer {
+  id: string;
+  messageId: string;
+  conversationId?: string;
+  conversationTitle: string;
+  text: string;
+  savedAt: number;
+}
 
 export type ChatScriptMode = 'roman' | 'nastaliq';
 
@@ -61,6 +71,7 @@ export interface UserProfile {
   chatBackground?: ChatBackgroundStyle;
   fontSize?: ChatFontSize;
   personality?: string;
+  customInstructions?: string;
   responseLength?: ResponseLength;
   smartResponse?: boolean;
   conversationStyle?: ConversationStyle;
@@ -68,6 +79,7 @@ export interface UserProfile {
   speechRate?: number;
   voicePitch?: number;
   autoSpeak?: boolean;
+  handsFreeContinuous?: boolean;
   ttsEngineMode?: TTSEngineMode;
   chatScriptMode?: ChatScriptMode;
   promptRefinerMode?: PromptRefinerMode;

@@ -687,10 +687,13 @@ export function selectOptimalBrowserVoice(
     return maleHints.some((h) => n.includes(h)) && !n.includes('female');
   };
 
+  const nonMaleVoices = voices.filter((v) => !isExplicitMale(v.name));
+  const candidateVoices = nonMaleVoices.length > 0 ? nonMaleVoices : voices;
+
   let bestVoice: SpeechSynthesisVoice | null = null;
   let bestScore = -Infinity;
 
-  for (const voice of voices) {
+  for (const voice of candidateVoices) {
     const name = voice.name.toLowerCase();
     const lang = voice.lang.toLowerCase();
     let score = 0;
@@ -700,9 +703,9 @@ export function selectOptimalBrowserVoice(
     if (name.includes('google') || name.includes('microsoft')) score += 15;
     if (name.includes('espeak') || name.includes('compact')) score -= 60;
 
-    // Maintain URFI's female voice persona
-    if (femaleHints.some((h) => name.includes(h))) score += 45;
-    if (isExplicitMale(name)) score -= 80;
+    // Maintain URFI's female voice persona strictly
+    if (femaleHints.some((h) => name.includes(h))) score += 60;
+    if (isExplicitMale(name)) score -= 1000;
 
     // Explicit user preference bonus if the browser exposes a matching voice name
     if (preferredVoiceName && name.includes(preferredVoiceName.toLowerCase())) {

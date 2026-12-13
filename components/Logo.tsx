@@ -1,6 +1,5 @@
-
 import React from 'react';
-import { ThemeId, THEMES } from '../services/theme';
+import { ThemeId } from '../services/theme';
 
 interface LogoProps {
   className?: string;
@@ -8,82 +7,32 @@ interface LogoProps {
   theme?: ThemeId;
 }
 
-const Logo: React.FC<LogoProps> = ({ className = "", size = 40, theme = 'crimson-amber' }) => {
-  const themeConfig = THEMES[theme] || THEMES['crimson-amber'] || THEMES['ilyas-cyber'];
-
+const Logo: React.FC<LogoProps> = ({ className = '', size = 34 }) => {
   return (
-    <div className={`relative flex items-center justify-center ${className}`} style={{ width: size, height: size }}>
-      <svg 
-        viewBox="0 0 100 100" 
-        className="w-full h-full relative z-10 overflow-visible"
-        fill="none" 
+    <div
+      className={`relative flex items-center justify-center rounded-xl bg-[var(--urfi-accent-soft)] border border-[var(--urfi-accent)]/40 text-[var(--urfi-accent)] ${className}`}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg
+        viewBox="0 0 32 32"
+        className="w-[62%] h-[62%]"
+        fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <defs>
-          <linearGradient id="logoGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={themeConfig.primaryColor} />
-            <stop offset="100%" stopColor={themeConfig.accentColor} />
-          </linearGradient>
-        </defs>
-
-        {/* Outer Circuit Ring */}
-        <circle 
-          cx="50" cy="50" r="45" 
-          stroke="url(#logoGradient)" 
-          strokeWidth="1.25" 
-          strokeDasharray="10 5" 
-          className="opacity-45 animate-[spin_20s_linear_infinite]"
+        <path
+          d="M16 3.5L26.8 9.75V22.25L16 28.5L5.2 22.25V9.75L16 3.5Z"
+          stroke="currentColor"
+          strokeWidth="2.1"
+          strokeLinejoin="round"
         />
-
-        {/* Inner Neural Nodes */}
-        <g>
-          <circle cx="50" cy="50" r="8" fill="url(#logoGradient)" />
-          
-          {/* Synaptic Connectors */}
-          {[0, 60, 120, 180, 240, 300].map((angle, i) => (
-            <line 
-              key={i}
-              x1="50" y1="50" 
-              x2={50 + 25 * Math.cos(angle * Math.PI / 180)} 
-              y2={50 + 25 * Math.sin(angle * Math.PI / 180)} 
-              stroke="url(#logoGradient)" 
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              className="opacity-70"
-            />
-          ))}
-          
-          {/* Outer Nodes */}
-          {[0, 60, 120, 180, 240, 300].map((angle, i) => (
-            <circle 
-              key={`node-${i}`}
-              cx={50 + 25 * Math.cos(angle * Math.PI / 180)} 
-              cy={50 + 25 * Math.sin(angle * Math.PI / 180)} 
-              r="3" 
-              fill="#fff" 
-            />
-          ))}
-        </g>
-
-        {/* Abstract Waveform Overlay */}
-        <path 
-          d="M25,50 C35,30 45,70 55,30 C65,70 75,50 85,50" 
-          stroke="#fff" 
-          strokeWidth="1" 
-          strokeLinecap="round" 
-          className="opacity-40"
-        >
-          <animate 
-            attributeName="d" 
-            dur="3s" 
-            repeatCount="indefinite"
-            values="
-              M25,50 C35,30 45,70 55,30 C65,70 75,50 85,50;
-              M25,50 C35,70 45,30 55,70 C65,30 75,50 85,50;
-              M25,50 C35,30 45,70 55,30 C65,70 75,50 85,50
-            "
-          />
-        </path>
+        <circle cx="16" cy="16" r="4.2" fill="currentColor" />
+        <path
+          d="M16 7.5V11.8M16 20.2V24.5M8.6 11.75L12.35 13.9M19.65 18.1L23.4 20.25M23.4 11.75L19.65 13.9M12.35 18.1L8.6 20.25"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
       </svg>
     </div>
   );

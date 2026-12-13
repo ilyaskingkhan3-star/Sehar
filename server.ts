@@ -17,14 +17,36 @@ import {
 import {
   withPermanentFemalePersona,
   enforceFeminineSelfReferences,
+  normalizeFemaleVoiceName,
 } from './services/femalePersona.ts';
+
+function getCliArg(flag: string): string | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === flag && args[i + 1] && !args[i + 1].startsWith('--')) {
+      return args[i + 1];
+    }
+    if (args[i].startsWith(`${flag}=`)) {
+      return args[i].slice(flag.length + 1);
+    }
+  }
+  return undefined;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DIST_DIR = path.resolve(__dirname, 'dist');
-const PORT = parseInt(process.env.PORT || '3000', 10);
-const HOST = '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
+const cliPort = getCliArg('--port');
+const cliHost = getCliArg('--host');
+const nginxPort = process.env.NGINX_PORT?.trim();
+const envPort = process.env.PORT?.trim();
+const defaultAppPort = process.env.DEFAULT_APP_PORT?.trim() || '3000';
+const resolvedPortStr =
+  cliPort ||
+  (envPort && (!nginxPort || envPort !== nginxPort) ? envPort : defaultAppPort);
+const PORT = parseInt(resolvedPortStr, 10) || 3000;
+const HOST = cliHost || process.env.HOST || '0.0.0.0';
 
 const TEXT_MODELS = [
   'gemini-4-hydrogen',
@@ -313,7 +335,7 @@ async function startServer() {
       }
 
       const ai = createAiClient('v1beta');
-      const selectedVoice = voice || 'Kore';
+      const selectedVoice = normalizeFemaleVoiceName(voice);
       const defaultStyle =
         'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Urdu, Roman Urdu, and English with gentle feminine grace, crisp enunciation, and polite conversational cadence. Strictly female voice.';
       const response = await ai.models.generateContent({
@@ -1067,12 +1089,14 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
   });
 
   // Setup Vite middleware in development or serve static build in production
+  let viteServerInstance: Awaited<ReturnType<typeof import('vite')['createServer']>> | null = null;
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
+    viteServerInstance = vite;
     app.use(vite.middlewares);
   } else {
     app.use(express.static(DIST_DIR, { maxAge: '1y', immutable: true, index: false }));
@@ -1149,10 +1173,10 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
               responseModalities: [Modality.AUDIO],
               speechConfig: {
                 voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: msg.voice || 'Kore' },
+                  prebuiltVoiceConfig: { voiceName: normalizeFemaleVoiceName(msg.voice) },
                 },
               },
-              systemInstruction: withPermanentFemalePersona(msg.systemInstruction || 'You are URFI, a helpful female AI assistant.'),
+              systemInstruction: withPermanentFemalePersona(msg.systemInstruction || 'You are URFI, a helpful caring Pakistani female companion and AI assistant.'),
               inputAudioTranscription: {},
               outputAudioTranscription: {},
             };
@@ -1276,14 +1300,25 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
     });
   });
 
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`HTTP server error on ${HOST}:${PORT}:`, err);
+    process.exit(1);
+  });
+
   server.listen(PORT, HOST, () => {
     console.log(`Urfi Assistant server running on http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'development'})`);
   });
 
   const shutdown = () => {
-    server.close(() => {
+    server.close(async () => {
+      if (viteServerInstance) {
+        try {
+          await viteServerInstance.close();
+        } catch {}
+      }
       process.exit(0);
     });
+    server.closeIdleConnections?.();
   };
 
   process.on('SIGTERM', shutdown);

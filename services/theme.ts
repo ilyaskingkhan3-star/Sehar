@@ -1,6 +1,9 @@
 import { UrfiMoodType } from '../types';
 
 export type ThemeId =
+  | 'navy-gold'
+  | 'chatgpt-pro'
+  | 'holographic-cyber'
   | 'crimson-amber'
   | 'quantum-gold'
   | 'ilyas-cyber'
@@ -296,6 +299,48 @@ export const MOOD_THEME_PALETTES: Record<UrfiMoodType, MoodThemePalette> = {
 };
 
 export const THEMES: Record<ThemeId, ThemeConfig> = {
+  'navy-gold': {
+    id: 'navy-gold',
+    name: 'Royal Navy & Gold',
+    subtitle: 'Midnight Navy, Crisp White & Metallic Gold',
+    badge: 'Signature Luxe',
+    primaryColor: '#D4AF37',
+    secondaryColor: '#B8860B',
+    accentColor: '#F2D272',
+    darkColor: '#0B132B',
+    glowColor: 'rgba(212, 175, 55, 0.35)',
+    glowStrong: 'rgba(212, 175, 55, 0.72)',
+    personality: 'Premium midnight navy blue, crisp white typography, and metallic royal gold interface crafted for Ilyas.',
+    previewColors: ['#0B132B', '#131E3A', '#D4AF37', '#FFFFFF'],
+  },
+  'chatgpt-pro': {
+    id: 'chatgpt-pro',
+    name: 'Navy Sapphire',
+    subtitle: 'Deep Royal Navy & Warm Gold Accent',
+    badge: 'Classic Navy',
+    primaryColor: '#D4AF37',
+    secondaryColor: '#131E3A',
+    accentColor: '#F2D272',
+    darkColor: '#0B132B',
+    glowColor: 'rgba(212, 175, 55, 0.35)',
+    glowStrong: 'rgba(212, 175, 55, 0.72)',
+    personality: 'Refined deep navy surfaces paired with crisp white readability and subtle gold accents.',
+    previewColors: ['#D4AF37', '#0B132B', '#131E3A', '#FFFFFF'],
+  },
+  'holographic-cyber': {
+    id: 'holographic-cyber',
+    name: 'Holographic Cyber Neon',
+    subtitle: 'Cyberpunk Neon Pink, Cyan & Deep Void Black',
+    badge: 'Ultra Next-Gen',
+    primaryColor: '#FF2A85', // Neon Pink
+    secondaryColor: '#00F0FF', // Cyan Glow
+    accentColor: '#7000FF', // Electric Violet
+    darkColor: '#070510',
+    glowColor: 'rgba(255, 42, 133, 0.55)',
+    glowStrong: 'rgba(0, 240, 255, 0.95)',
+    personality: 'Ultra-modern cyberpunk holographic theme with striking neon pink, electric cyan glow, deep void black background, and futuristic glass panels.',
+    previewColors: ['#FF2A85', '#00F0FF', '#7000FF', '#070510'],
+  },
   'crimson-amber': {
     id: 'crimson-amber',
     name: 'URFI Champagne Luxe',
@@ -455,9 +500,9 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
 };
 
-export const DEFAULT_THEME: ThemeId = 'crimson-amber';
+export const DEFAULT_THEME: ThemeId = 'navy-gold';
 
-const PORTRAIT_THEME_ACTIVATION_KEY = 'urfi_portrait_theme_activated_v1';
+const CHATGPT_THEME_MIGRATION_KEY = 'urfi_navy_gold_theme_v2';
 const PORTRAIT_SELECTION_KEY = 'urfi_portrait_backdrop_choice';
 
 export function getStoredPortraitSelection(): string {
@@ -482,9 +527,9 @@ export function saveStoredPortraitSelection(selection: string): void {
 export function getStoredTheme(): ThemeId {
   if (typeof window === 'undefined') return DEFAULT_THEME;
   try {
-    const activated = localStorage.getItem(PORTRAIT_THEME_ACTIVATION_KEY);
-    if (!activated) {
-      localStorage.setItem(PORTRAIT_THEME_ACTIVATION_KEY, '1');
+    const migrated = localStorage.getItem(CHATGPT_THEME_MIGRATION_KEY);
+    if (!migrated) {
+      localStorage.setItem(CHATGPT_THEME_MIGRATION_KEY, '1');
       localStorage.setItem('urfi_theme', DEFAULT_THEME);
       return DEFAULT_THEME;
     }
@@ -492,7 +537,6 @@ export function getStoredTheme(): ThemeId {
     if (stored && THEMES[stored]) {
       return stored;
     }
-    // Backwards compatibility for 'neon-cyan'
     if (stored === ('neon-cyan' as any)) return 'urfi-futuristic';
   } catch {}
   return DEFAULT_THEME;
@@ -501,7 +545,7 @@ export function getStoredTheme(): ThemeId {
 export function saveStoredTheme(theme: ThemeId): void {
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(PORTRAIT_THEME_ACTIVATION_KEY, '1');
+      localStorage.setItem(CHATGPT_THEME_MIGRATION_KEY, '1');
       localStorage.setItem('urfi_theme', theme);
     } catch {}
   }
@@ -533,6 +577,11 @@ export function getEffectiveThemeConfig(theme: ThemeId, mood?: UrfiMoodType): Th
   return base;
 }
 
+export function resolveSystemAppearance(): 'dark' | 'light' {
+  if (typeof window === 'undefined' || !window.matchMedia) return 'dark';
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
 export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -548,7 +597,6 @@ export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void 
     root.setAttribute('data-appearance', 'dark');
   }
 
-  // Handle Dynamic Mood Accent Color Palette
   if (theme === 'dynamic-mood') {
     const activeMood = mood || 'neutral';
     const palette = MOOD_THEME_PALETTES[activeMood] || MOOD_THEME_PALETTES.neutral;
@@ -572,7 +620,6 @@ export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void 
     root.style.setProperty('--theme-text-light', palette.textLight);
     root.style.setProperty('--theme-text-mid', palette.textMid);
   } else {
-    // Clean up dynamic root inline overrides so CSS class data-theme takes over cleanly
     const dynamicVars = [
       '--theme-primary',
       '--theme-secondary',
@@ -597,36 +644,60 @@ export function applyThemeToDocument(theme: ThemeId, mood?: UrfiMoodType): void 
   }
 }
 
+function computeAccentColorMetrics(hex: string) {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const contrast = luminance > 0.55 ? '#070E20' : '#FFFFFF';
+  const hoverR = Math.min(255, Math.round(r * 0.92 + (luminance > 0.55 ? -18 : 20)));
+  const hoverG = Math.min(255, Math.round(g * 0.92 + (luminance > 0.55 ? -18 : 20)));
+  const hoverB = Math.min(255, Math.round(b * 0.92 + (luminance > 0.55 ? -18 : 20)));
+  const clamp = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
+  const hover = `#${clamp(hoverR)}${clamp(hoverG)}${clamp(hoverB)}`;
+  const soft = `rgba(${r}, ${g}, ${b}, 0.16)`;
+  return { contrast, hover, soft };
+}
+
 export function applyAppearancePreferences(opts: {
-  appearanceMode?: 'dark' | 'light' | 'custom';
+  appearanceMode?: 'dark' | 'light' | 'system' | 'custom';
   accentColor?: string;
   fontSize?: 'small' | 'medium' | 'large';
 }): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const mode = opts.appearanceMode || 'dark';
+  const rawMode = opts.appearanceMode || 'dark';
+  const effectiveMode = rawMode === 'system' ? resolveSystemAppearance() : rawMode;
 
-  if (mode === 'light') {
+  if (effectiveMode === 'light') {
     root.classList.remove('dark');
     root.classList.add('light');
     root.setAttribute('data-appearance', 'light');
   } else {
     root.classList.remove('light');
     root.classList.add('dark');
-    root.setAttribute('data-appearance', mode);
+    root.setAttribute('data-appearance', effectiveMode);
   }
 
   const accent = opts.accentColor?.trim();
   if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
-    root.style.setProperty('--urfi-accent', accent);
-    if (mode !== 'light') {
-      root.style.setProperty('--urfi-gold', accent);
-    } else {
-      root.style.removeProperty('--urfi-gold');
-    }
+    const resolvedAccent =
+      effectiveMode === 'light' && accent.toUpperCase() === '#D4AF37' ? '#B8860B' : accent;
+    const { contrast, hover, soft } = computeAccentColorMetrics(resolvedAccent);
+    root.style.setProperty('--urfi-accent', resolvedAccent);
+    root.style.setProperty('--urfi-accent-hover', hover);
+    root.style.setProperty('--urfi-accent-contrast', contrast);
+    root.style.setProperty('--urfi-accent-soft', soft);
+    root.style.setProperty('--urfi-gold', resolvedAccent);
+    root.style.setProperty('--theme-primary', resolvedAccent);
   } else {
     root.style.removeProperty('--urfi-accent');
+    root.style.removeProperty('--urfi-accent-hover');
+    root.style.removeProperty('--urfi-accent-contrast');
+    root.style.removeProperty('--urfi-accent-soft');
     root.style.removeProperty('--urfi-gold');
+    root.style.removeProperty('--theme-primary');
   }
 
   const fontPx =
@@ -642,6 +713,15 @@ export interface ParsedThemeCommand {
 }
 
 const THEME_ALIAS_MAP: Array<{ id: ThemeId; patterns: RegExp[] }> = [
+  {
+    id: 'navy-gold',
+    patterns: [
+      /\bnavy\s*(?:and|&)?\s*gold\b/i,
+      /\broyal\s*navy\b/i,
+      /\bnavy\s*(?:theme|mode)?\b/i,
+      /\bwhite\s*(?:and|&)?\s*gold\b/i,
+    ],
+  },
   {
     id: 'crimson-amber',
     patterns: [

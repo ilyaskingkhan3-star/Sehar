@@ -1,4 +1,5 @@
 import { UserLanguage, TTSEngineMode, TTSState } from '../types';
+import { normalizeFemaleVoiceName } from './femalePersona';
 import {
   computePhoneticProsody,
   detectSpeechScript,
@@ -88,6 +89,7 @@ class TTSEngine {
   private speechRate: number = 1.0;
   private voicePitch: number = 1.05;
   private volume: number = 1.0;
+  private isMutedFlag: boolean = false;
 
   // Browser speech synthesis fallback tracker
   private currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -164,7 +166,7 @@ class TTSEngine {
       }
       const storedVoice = localStorage.getItem('urfi_selected_voice');
       if (storedVoice) {
-        this.voiceName = storedVoice;
+        this.voiceName = normalizeFemaleVoiceName(storedVoice);
       }
       const storedRate = localStorage.getItem('urfi_speech_rate');
       if (storedRate) {
@@ -279,12 +281,13 @@ class TTSEngine {
   }
 
   public setVoice(voice: string) {
-    this.voiceName = voice;
-    this.state.voice = voice;
+    const safeVoice = normalizeFemaleVoiceName(voice);
+    this.voiceName = safeVoice;
+    this.state.voice = safeVoice;
     try {
-      localStorage.setItem('urfi_selected_voice', voice);
+      localStorage.setItem('urfi_selected_voice', safeVoice);
     } catch (_) {}
-    this.updateState({ voice });
+    this.updateState({ voice: safeVoice });
   }
 
   public getVoice(): string {
@@ -318,13 +321,29 @@ class TTSEngine {
 
   public setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
-    if (this.audioElement) {
+    if (this.audioElement && !this.isMutedFlag) {
       this.audioElement.volume = this.volume;
     }
   }
 
   public getVolume(): number {
     return this.volume;
+  }
+
+  public setMuted(muted: boolean) {
+    this.isMutedFlag = muted;
+    if (this.audioElement) {
+      this.audioElement.volume = muted ? 0 : this.volume;
+    }
+    if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+  }
+
+  public isMuted(): boolean {
+    return this.isMutedFlag;
   }
 
   /**
@@ -342,7 +361,7 @@ class TTSEngine {
       return;
     }
 
-    const effectiveVoice = options.voice || this.voiceName || 'Kore';
+    const effectiveVoice = normalizeFemaleVoiceName(options.voice || this.voiceName || 'Kore');
     const effectiveRate = options.rate ?? this.speechRate ?? 1.0;
     const effectivePitch = options.pitch ?? this.voicePitch ?? 1.05;
     const effectiveMode = options.engineMode || this.enginePreference || 'auto';
@@ -512,7 +531,7 @@ class TTSEngine {
 
       this.audioElement.src = url;
       this.audioElement.playbackRate = rate;
-      this.audioElement.volume = this.volume;
+      this.audioElement.volume = this.isMutedFlag ? 0 : this.volume;
 
       const handleEnded = () => {
         cleanup();
@@ -599,7 +618,7 @@ class TTSEngine {
         this.currentUtterance = utterance;
         utterance.rate = prosody.rate;
         utterance.pitch = prosody.pitch;
-        utterance.volume = this.volume;
+        utterance.volume = this.isMutedFlag ? 0 : this.volume;
         utterance.lang = utteranceLang;
         if (chosenVoice) {
           utterance.voice = chosenVoice;
