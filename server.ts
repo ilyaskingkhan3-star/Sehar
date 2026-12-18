@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +66,32 @@ const IMAGE_MODELS = [
   'gemini-nano-banana-2.1',
 ];
 
+const TTS_MODELS = [
+  'gemini-3.8-flash-lite-tts',
+  'gemini-2.5-flash-preview-tts',
+  'gemini-2.5-pro-preview-tts',
+];
+
+// Cache unavailable models (e.g. 404 NOT_FOUND) for 10 minutes to avoid repeated failed round-trips
+const MODEL_COOLDOWN_MS = 10 * 60 * 1000;
+const modelCooldownUntil = new Map<string, number>();
+
+function getAvailableModels(candidates: string[]): string[] {
+  const now = Date.now();
+  const active = candidates.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  return active.length > 0 ? active : candidates;
+}
+
+function markModelCooldownIfUnsupported(modelName: string, classified: { status: number; message: string }) {
+  if (
+    classified.status === 404 ||
+    classified.message.includes('NOT_FOUND') ||
+    classified.message.includes('is not found')
+  ) {
+    modelCooldownUntil.set(modelName, Date.now() + MODEL_COOLDOWN_MS);
+  }
+}
+
 const SET_ALARM_DECLARATION: FunctionDeclaration = {
   name: 'setAlarm',
   description:
@@ -102,10 +129,64 @@ const SET_THEME_DECLARATION: FunctionDeclaration = {
       themeId: {
         type: Type.STRING,
         description:
-          'One of: "ilyas-cyber", "dynamic-mood", "neural-aurora", "urfi-futuristic", "dark", "light", "sunset-gold", "cyber-violet", "time-of-day".',
+          'One of: "deep-black-emerald", "navy-gold", "ilyas-cyber", "dynamic-mood", "neural-aurora", "urfi-futuristic", "dark", "light", "sunset-gold", "cyber-violet", "time-of-day".',
       },
     },
     required: ['themeId'],
+  },
+};
+
+const SET_REMINDER_DECLARATION: FunctionDeclaration = {
+  name: 'setReminder',
+  description:
+    'Creates a reminder for the user with a short title, clock time, or relative minutes from now.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      title: {
+        type: Type.STRING,
+        description: 'Short reminder title, e.g. "Call Ahmed" or "Drink water".',
+      },
+      time: {
+        type: Type.STRING,
+        description: 'Optional 24-hour time in HH:mm format, e.g. "18:00".',
+      },
+      relativeMinutes: {
+        type: Type.NUMBER,
+        description: 'Optional minutes from now if user said e.g. "in 15 minutes".',
+      },
+      date: {
+        type: Type.STRING,
+        description: 'Optional YYYY-MM-DD date.',
+      },
+    },
+    required: ['title'],
+  },
+};
+
+const CONTROL_DEVICE_DECLARATION: FunctionDeclaration = {
+  name: 'controlDevice',
+  description:
+    'Controls supported device actions: flashlight on/off, live camera vision on/off/flip, opening an app by name, opening device settings (wifi, bluetooth, sound, display, notification_access, general), adjusting media volume, or opening Google Maps navigation.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      action: {
+        type: Type.STRING,
+        description:
+          'One of: "flashlight_on", "flashlight_off", "camera_on", "camera_off", "camera_flip", "open_app", "open_settings", "navigate", "volume".',
+      },
+      target: {
+        type: Type.STRING,
+        description:
+          'App name (e.g. "YouTube", "WhatsApp"), setting key ("wifi", "bluetooth", "sound", "display", "notification_access"), or destination for navigate.',
+      },
+      levelPercent: {
+        type: Type.NUMBER,
+        description: 'Volume percentage 0-100 when action is "volume".',
+      },
+    },
+    required: ['action'],
   },
 };
 
@@ -197,6 +278,8 @@ function buildGenConfig(
   options: {
     systemInstruction?: string;
     isThinkingMode?: boolean;
+    voiceLatency?: boolean;
+    maxOutputTokens?: number;
     tools?: any[];
     temperature?: number;
   }
@@ -213,8 +296,16 @@ function buildGenConfig(
     } else {
       config.thinkingConfig = { thinkingBudget: 8192 };
     }
-  } else if (modelName === 'gemini-4-hydrogen' || modelName === 'gemini-4-neon') {
+  } else if (isGemini4) {
+    // gemini-4-hydrogen supports LOW/MEDIUM (MINIMAL returns 400 INVALID_ARGUMENT)
     config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+  } else if (options.voiceLatency) {
+    config.thinkingConfig = { thinkingBudget: 0 };
+  }
+  if (typeof options.maxOutputTokens === 'number' && options.maxOutputTokens > 0) {
+    config.maxOutputTokens = options.maxOutputTokens;
+  } else if (options.voiceLatency) {
+    config.maxOutputTokens = 320;
   }
   if (options.tools && options.tools.length > 0) {
     config.tools = options.tools;
@@ -305,7 +396,16 @@ function createProceduralCyberSvg(userPrompt: string): string {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '50mb' }));
+  app.use(
+    express.json({
+      limit: '50mb',
+      verify: (req: any, _res, buf) => {
+        if (req.originalUrl && String(req.originalUrl).startsWith('/api/whatsapp/webhook')) {
+          req.rawBody = buf;
+        }
+      },
+    })
+  );
 
   // Health check endpoints
   app.get(['/healthz', '/_health', '/health'], (_req: Request, res: Response) => {
@@ -325,10 +425,57 @@ async function startServer() {
     });
   });
 
+function wrapPcmAsWav(audioBuffer: Buffer, rawMimeType?: string): { buffer: Buffer; mimeType: string } {
+  const mime = (rawMimeType || '').toLowerCase();
+  // Already a container format playable directly by HTMLAudioElement
+  if (
+    mime.includes('wav') ||
+    mime.includes('mpeg') ||
+    mime.includes('mp3') ||
+    mime.includes('ogg') ||
+    mime.includes('webm') ||
+    mime.includes('aac') ||
+    (audioBuffer.length >= 4 && audioBuffer.subarray(0, 4).toString('ascii') === 'RIFF')
+  ) {
+    return { buffer: audioBuffer, mimeType: rawMimeType || 'audio/wav' };
+  }
+
+  const rateMatch = mime.match(/rate=(\d+)/i);
+  const channelsMatch = mime.match(/channels=(\d+)/i);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, parseInt(rateMatch[1], 10))) : 24000;
+  const numChannels = channelsMatch ? Math.max(1, Math.min(2, parseInt(channelsMatch[1], 10))) : 1;
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const dataSize = audioBuffer.length;
+
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // PCM audio format
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+
+  return {
+    buffer: Buffer.concat([header, audioBuffer]),
+    mimeType: 'audio/wav',
+  };
+}
+
   // Server-side Text-to-Speech (TTS) synthesis endpoint
   app.post('/api/tts', async (req: Request, res: Response) => {
     try {
-      const { text, voice, style } = req.body || {};
+      const { text, voice, style, binary } = req.body || {};
+      const wantsBinary =
+        binary === true || String(req.query?.format || '').toLowerCase() === 'binary';
       if (!text || typeof text !== 'string') {
         res.status(400).json({ error: 'Text string is required for TTS' });
         return;
@@ -337,44 +484,75 @@ async function startServer() {
       const ai = createAiClient('v1beta');
       const selectedVoice = normalizeFemaleVoiceName(voice);
       const defaultStyle =
-        'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Urdu, Roman Urdu, and English with gentle feminine grace, crisp enunciation, and polite conversational cadence. Strictly female voice.';
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: text.slice(0, 1500),
-                speechMetadata: {
-                  style: style || defaultStyle,
-                },
-              } as any,
-            ],
-          },
-        ],
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: selectedVoice },
-            },
-          },
-        },
-      });
+        'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Roman Urdu, Urdu, and English with gentle feminine grace, crisp enunciation, and polite conversational cadence. Strictly female voice.';
+      const cleanSpeechInput = text.slice(0, 1500).trim();
 
-      const audioBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!audioBase64) {
-        res.status(500).json({ error: 'TTS audio synthesis produced no audio data' });
-        return;
+      const ttsModels = getAvailableModels(TTS_MODELS);
+
+      let lastErr: any = null;
+      for (const modelName of ttsModels) {
+        try {
+          const supportsSpeechMetadata = modelName === 'gemini-3.8-flash-lite-tts';
+          const partPayload: any = supportsSpeechMetadata
+            ? {
+                text: cleanSpeechInput,
+                speechMetadata: { style: style || defaultStyle },
+              }
+            : { text: cleanSpeechInput };
+
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: [{ role: 'user', parts: [partPayload] }],
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: selectedVoice },
+                },
+              },
+            },
+          });
+
+          const inlinePart = response.candidates?.[0]?.content?.parts?.find(
+            (p: any) => p?.inlineData?.data
+          )?.inlineData;
+
+          if (inlinePart?.data) {
+            const rawBytes = Buffer.from(inlinePart.data, 'base64');
+            const wrapped = wrapPcmAsWav(rawBytes, inlinePart.mimeType);
+            if (wantsBinary) {
+              res
+                .status(200)
+                .set('Content-Type', wrapped.mimeType)
+                .set('Cache-Control', 'no-store')
+                .set('X-TTS-Model', modelName)
+                .set('X-TTS-Voice', selectedVoice)
+                .send(wrapped.buffer);
+              return;
+            }
+            res.status(200).json({
+              success: true,
+              audioBase64: wrapped.buffer.toString('base64'),
+              mimeType: wrapped.mimeType,
+              voice: selectedVoice,
+              model: modelName,
+            });
+            return;
+          }
+        } catch (modelErr: any) {
+          lastErr = modelErr;
+          const classified = classifyGeminiError(modelErr);
+          if (classified.stopRetry) {
+            res.status(classified.status).json({ error: classified.message });
+            return;
+          }
+          markModelCooldownIfUnsupported(modelName, classified);
+          console.info(`TTS model ${modelName} unavailable (${classified.status}), trying next candidate...`);
+        }
       }
 
-      res.status(200).json({
-        success: true,
-        audioBase64,
-        mimeType: 'audio/wav',
-        voice: selectedVoice,
-      });
+      const classified = classifyGeminiError(lastErr || new Error('TTS audio synthesis produced no audio data'));
+      res.status(classified.status).json({ error: classified.message });
     } catch (err: any) {
       const classified = classifyGeminiError(err);
       console.info('Server TTS generation notice:', classified.message);
@@ -429,12 +607,12 @@ async function startServer() {
 
       const ai = createAiClient();
       const contents: any[] = [];
-      const recentHistory = Array.isArray(conversationHistory) ? conversationHistory.slice(-8) : [];
+      const recentHistory = Array.isArray(conversationHistory) ? conversationHistory.slice(-6) : [];
       for (const msg of recentHistory) {
         if (msg?.text) {
           contents.push({
             role: msg.role === 'user' ? 'user' : 'model',
-            parts: [{ text: String(msg.text) }],
+            parts: [{ text: String(msg.text).slice(0, 700) }],
           });
         }
       }
@@ -455,8 +633,9 @@ async function startServer() {
       const searchErrors: string[] = [];
 
       // 1. If search is requested, try googleSearch across all candidate models first
+      const activeTextModels = getAvailableModels(TEXT_MODELS);
       if (useSearch) {
-        for (const modelName of TEXT_MODELS) {
+        for (const modelName of activeTextModels) {
           try {
             const response = await ai.models.generateContent({
               model: modelName,
@@ -483,6 +662,7 @@ async function startServer() {
               res.status(classified.status).json({ error: classified.message });
               return;
             }
+            markModelCooldownIfUnsupported(modelName, classified);
           }
         }
         if (searchErrors.length > 0) {
@@ -491,7 +671,7 @@ async function startServer() {
       }
 
       // 2. Standard generation without search tool (resilient fallback)
-      for (const modelName of TEXT_MODELS) {
+      for (const modelName of getAvailableModels(TEXT_MODELS)) {
         try {
           const response = await ai.models.generateContent({
             model: modelName,
@@ -514,6 +694,7 @@ async function startServer() {
             res.status(classified.status).json({ error: classified.message });
             return;
           }
+          markModelCooldownIfUnsupported(modelName, classified);
           console.info(`Model ${modelName} unavailable (${classified.status}), trying next candidate...`);
         }
       }
@@ -534,6 +715,9 @@ async function startServer() {
         systemInstruction,
         isThinkingMode = false,
         useSearch = false,
+        voiceLatency = false,
+        maxOutputTokens,
+        temperature,
       } = req.body || {};
 
       if (!contents) {
@@ -542,7 +726,12 @@ async function startServer() {
       }
 
       const ai = createAiClient();
-      const candidateModels = isThinkingMode ? THINKING_MODELS : TEXT_MODELS;
+      const baseModelList = isThinkingMode
+        ? THINKING_MODELS
+        : voiceLatency
+        ? ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']
+        : TEXT_MODELS;
+      const candidateModels = getAvailableModels(baseModelList);
       let lastErr: any = null;
 
       if (useSearch) {
@@ -554,6 +743,9 @@ async function startServer() {
               config: buildGenConfig(modelName, {
                 systemInstruction,
                 isThinkingMode,
+                voiceLatency: Boolean(voiceLatency),
+                maxOutputTokens,
+                temperature: typeof temperature === 'number' ? temperature : undefined,
                 tools: [{ googleSearch: {} }],
               }),
             });
@@ -569,11 +761,12 @@ async function startServer() {
               res.status(classified.status).json({ error: classified.message });
               return;
             }
+            markModelCooldownIfUnsupported(modelName, classified);
           }
         }
       }
 
-      for (const modelName of candidateModels) {
+      for (const modelName of getAvailableModels(baseModelList)) {
         try {
           const response = await ai.models.generateContent({
             model: modelName,
@@ -581,6 +774,9 @@ async function startServer() {
             config: buildGenConfig(modelName, {
               systemInstruction,
               isThinkingMode,
+              voiceLatency: Boolean(voiceLatency),
+              maxOutputTokens,
+              temperature: typeof temperature === 'number' ? temperature : undefined,
             }),
           });
           if (response.text) {
@@ -594,6 +790,7 @@ async function startServer() {
             res.status(classified.status).json({ error: classified.message });
             return;
           }
+          markModelCooldownIfUnsupported(modelName, classified);
           console.info(`Model ${modelName} unavailable (${classified.status}), trying next candidate...`);
         }
       }
@@ -643,6 +840,9 @@ async function startServer() {
         systemInstruction,
         isThinkingMode = false,
         useSearch = false,
+        voiceLatency = false,
+        maxOutputTokens,
+        temperature,
       } = req.body || {};
 
       if (!contents) {
@@ -651,13 +851,17 @@ async function startServer() {
       }
 
       const ai = createAiClient();
-      const candidateModels = isThinkingMode ? THINKING_MODELS : TEXT_MODELS;
+      const baseCandidates = isThinkingMode
+        ? THINKING_MODELS
+        : voiceLatency
+        ? ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']
+        : TEXT_MODELS;
       let lastErr: any = null;
       let streamedAny = false;
 
       const modesToTry = useSearch ? [true, false] : [false];
       for (const withSearch of modesToTry) {
-        for (const modelName of candidateModels) {
+        for (const modelName of getAvailableModels(baseCandidates)) {
           if (clientClosed) return;
           try {
             const stream = await ai.models.generateContentStream({
@@ -666,6 +870,9 @@ async function startServer() {
               config: buildGenConfig(modelName, {
                 systemInstruction,
                 isThinkingMode,
+                voiceLatency: Boolean(voiceLatency),
+                maxOutputTokens,
+                temperature: typeof temperature === 'number' ? temperature : undefined,
                 tools: withSearch ? [{ googleSearch: {} }] : undefined,
               }),
             });
@@ -694,6 +901,7 @@ async function startServer() {
               sendEvent({ error: classified.message, status: classified.status });
               return;
             }
+            markModelCooldownIfUnsupported(modelName, classified);
           }
         }
       }
@@ -727,7 +935,7 @@ async function startServer() {
       const ai = createAiClient();
       let lastErr: any = null;
 
-      for (const modelName of TEXT_MODELS) {
+      for (const modelName of getAvailableModels(TEXT_MODELS)) {
         try {
           const response = await ai.models.generateContent({
             model: modelName,
@@ -754,6 +962,7 @@ async function startServer() {
             res.status(classified.status).json({ error: classified.message });
             return;
           }
+          markModelCooldownIfUnsupported(modelName, classified);
           console.info(`analyzeImage fallback from ${modelName}:`, classified.status);
         }
       }
@@ -781,7 +990,7 @@ async function startServer() {
         : `Please summarize the key takeaways, main findings, and structure of this document:\n\nDocument Name: ${filename}\n\nDocument Text:\n${String(content).slice(0, 40000)}`;
 
       let lastErr: any = null;
-      for (const modelName of TEXT_MODELS) {
+      for (const modelName of getAvailableModels(TEXT_MODELS)) {
         try {
           const response = await ai.models.generateContent({
             model: modelName,
@@ -800,6 +1009,7 @@ async function startServer() {
             res.status(classified.status).json({ error: classified.message });
             return;
           }
+          markModelCooldownIfUnsupported(modelName, classified);
           console.info(`analyzeDocument fallback from ${modelName}:`, classified.status);
         }
       }
@@ -830,7 +1040,7 @@ async function startServer() {
             contents: {
               parts: [
                 {
-                  text: `${prompt}, cyber-tech futuristic aesthetic, electric blue and cyan neon glow, subtle purple aura, masterpiece, ultra-detailed 8k`,
+                  text: `${prompt}, high quality, crisp lighting, detailed composition`,
                 },
               ],
             },
@@ -1088,16 +1298,396 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
     }
   });
 
+  // WhatsApp Business Cloud API (Meta Graph API) & Delivery Verification Store
+  interface WhatsAppDeliveryRecord {
+    messageId: string;
+    recipientWaId: string;
+    status: 'accepted' | 'sent' | 'delivered' | 'read' | 'failed';
+    acceptedAt: number;
+    updatedAt: number;
+    errorCode?: number;
+    errorMessage?: string;
+    source: 'api-response' | 'meta-webhook';
+  }
+  const whatsappDeliveryStore = new Map<string, WhatsAppDeliveryRecord>();
+  const recordWhatsAppDelivery = (entry: WhatsAppDeliveryRecord) => {
+    if (whatsappDeliveryStore.size >= 200) {
+      const oldestKey = whatsappDeliveryStore.keys().next().value;
+      if (oldestKey) whatsappDeliveryStore.delete(oldestKey);
+    }
+    whatsappDeliveryStore.set(entry.messageId, entry);
+  };
+
+  const isPlaceholderSecret = (val: string) => {
+    const low = val.toLowerCase();
+    return (
+      !val ||
+      /^(your_|replace_|example|demo|test_|placeholder|todo|changeme|xxx|none|null|undefined|<)/.test(low) ||
+      low.includes('your_token') ||
+      low.includes('your_access_token') ||
+      low.includes('your_phone_number_id')
+    );
+  };
+
+  const diagnoseWhatsAppCloudEnv = () => {
+    const token = (process.env.WHATSAPP_CLOUD_ACCESS_TOKEN || '').trim();
+    const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    const apiVersion = (process.env.WHATSAPP_CLOUD_API_VERSION || 'v22.0').trim() || 'v22.0';
+    const webhookConfigured = Boolean((process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim());
+
+    if (!token || !phoneNumberId) {
+      return {
+        token,
+        phoneNumberId,
+        apiVersion,
+        webhookConfigured,
+        cloudApiConfigured: false,
+        diagnosticCode: 'missing' as const,
+        error:
+          'WhatsApp Business Cloud API configured nahi hai. Standard WhatsApp intent use hoga. Automatic background sending ke liye Secrets mein WHATSAPP_CLOUD_ACCESS_TOKEN aur WHATSAPP_PHONE_NUMBER_ID set karein.',
+      };
+    }
+
+    if (isPlaceholderSecret(token) || isPlaceholderSecret(phoneNumberId)) {
+      return {
+        token,
+        phoneNumberId,
+        apiVersion,
+        webhookConfigured,
+        cloudApiConfigured: false,
+        diagnosticCode: 'placeholder' as const,
+        error:
+          'Secrets mein placeholder WhatsApp Cloud API values mojood hain. Real Meta credentials darj karein — filhaal standard WhatsApp intent use hoga.',
+      };
+    }
+
+    if (!/^\d{5,25}$/.test(phoneNumberId)) {
+      return {
+        token,
+        phoneNumberId,
+        apiVersion,
+        webhookConfigured,
+        cloudApiConfigured: false,
+        diagnosticCode: 'invalid_phone_id' as const,
+        error:
+          'WHATSAPP_PHONE_NUMBER_ID invalid format mein hai (sirf numeric Meta Phone Number ID honi chahiye). Standard WhatsApp intent fallback active hai.',
+      };
+    }
+
+    if (token.length < 24 || /\s/.test(token)) {
+      return {
+        token,
+        phoneNumberId,
+        apiVersion,
+        webhookConfigured,
+        cloudApiConfigured: false,
+        diagnosticCode: 'invalid_token' as const,
+        error:
+          'WHATSAPP_CLOUD_ACCESS_TOKEN ka format invalid lag raha hai. Standard WhatsApp intent fallback active hai.',
+      };
+    }
+
+    return {
+      token,
+      phoneNumberId,
+      apiVersion,
+      webhookConfigured,
+      cloudApiConfigured: true,
+      diagnosticCode: 'valid' as const,
+      error: undefined,
+    };
+  };
+
+  app.get('/api/whatsapp/status', async (req: Request, res: Response) => {
+    const env = diagnoseWhatsAppCloudEnv();
+    const shouldVerify = String(req.query?.verify || '').toLowerCase() === 'true';
+
+    if (!env.cloudApiConfigured || !shouldVerify) {
+      res.json({
+        cloudApiConfigured: env.cloudApiConfigured,
+        tokenValid: env.cloudApiConfigured ? undefined : false,
+        diagnosticCode: env.diagnosticCode,
+        apiVersion: env.apiVersion,
+        webhookConfigured: env.webhookConfigured,
+        verificationError: env.error,
+      });
+      return;
+    }
+
+    try {
+      const infoUrl = `https://graph.facebook.com/${encodeURIComponent(env.apiVersion)}/${encodeURIComponent(env.phoneNumberId)}?fields=verified_name,display_phone_number,quality_rating,code_verification_status`;
+      const metaRes = await fetch(infoUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${env.token}`,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      const metaData: any = await metaRes.json().catch(() => ({}));
+      if (!metaRes.ok || metaData?.error) {
+        res.json({
+          cloudApiConfigured: true,
+          tokenValid: false,
+          diagnosticCode: 'invalid_token',
+          apiVersion: env.apiVersion,
+          webhookConfigured: env.webhookConfigured,
+          verificationError:
+            metaData?.error?.message || `Meta Graph API verification failed (${metaRes.status})`,
+        });
+        return;
+      }
+
+      res.json({
+        cloudApiConfigured: true,
+        tokenValid: true,
+        diagnosticCode: 'valid',
+        apiVersion: env.apiVersion,
+        webhookConfigured: env.webhookConfigured,
+        verifiedName: metaData?.verified_name || undefined,
+        displayPhoneNumber: metaData?.display_phone_number || undefined,
+        qualityRating: metaData?.quality_rating || undefined,
+        codeVerificationStatus: metaData?.code_verification_status || undefined,
+      });
+    } catch (err: any) {
+      res.json({
+        cloudApiConfigured: true,
+        tokenValid: false,
+        diagnosticCode: 'network_error',
+        apiVersion: env.apiVersion,
+        webhookConfigured: env.webhookConfigured,
+        verificationError: err?.message || 'Meta Graph API verification timeout.',
+      });
+    }
+  });
+
+  app.post('/api/whatsapp/send', async (req: Request, res: Response) => {
+    try {
+      const env = diagnoseWhatsAppCloudEnv();
+      const { token, phoneNumberId, apiVersion, webhookConfigured } = env;
+
+      if (!env.cloudApiConfigured) {
+        res.status(503).json({
+          ok: false,
+          configured: false,
+          diagnosticCode: env.diagnosticCode,
+          error: env.error,
+        });
+        return;
+      }
+
+      const rawTo = String(req.body?.to || '').trim();
+      const rawMessage = String(req.body?.message || '').trim();
+
+      let cleanDigits = rawTo.replace(/[^\d]/g, '');
+      if (rawTo.startsWith('03') && cleanDigits.length === 11) {
+        cleanDigits = `92${cleanDigits.slice(1)}`;
+      }
+
+      if (!cleanDigits || cleanDigits.length < 7 || cleanDigits.length > 15) {
+        res.status(400).json({
+          ok: false,
+          configured: true,
+          error: 'Valid international WhatsApp phone number darkar hai (e.g. +923001234567).',
+        });
+        return;
+      }
+
+      if (!rawMessage || rawMessage.length > 4096) {
+        res.status(400).json({
+          ok: false,
+          configured: true,
+          error: 'Message text khali nahi hona chahiye (max 4096 characters).',
+        });
+        return;
+      }
+
+      const graphUrl = `https://graph.facebook.com/${encodeURIComponent(apiVersion)}/${encodeURIComponent(phoneNumberId)}/messages`;
+      const metaRes = await fetch(graphUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanDigits,
+          type: 'text',
+          text: {
+            preview_url: false,
+            body: rawMessage,
+          },
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+
+      const metaData: any = await metaRes.json().catch(() => ({}));
+      const msgEntry = metaData?.messages?.[0];
+      const messageId = msgEntry?.id;
+      if (!metaRes.ok || !messageId) {
+        const metaErr =
+          metaData?.error?.message ||
+          metaData?.error?.error_user_msg ||
+          `WhatsApp Cloud API error (${metaRes.status})`;
+        res.status(metaRes.status >= 400 ? metaRes.status : 502).json({
+          ok: false,
+          configured: true,
+          error: metaErr,
+        });
+        return;
+      }
+
+      const recipientWaId = String(metaData?.contacts?.[0]?.wa_id || cleanDigits);
+      const messageStatus = String(msgEntry?.message_status || 'accepted');
+      const now = Date.now();
+      recordWhatsAppDelivery({
+        messageId: String(messageId),
+        recipientWaId,
+        status: 'accepted',
+        acceptedAt: now,
+        updatedAt: now,
+        source: 'api-response',
+      });
+
+      res.json({
+        ok: true,
+        configured: true,
+        messageId,
+        messageStatus,
+        deliveryStatus: 'accepted',
+        recipientWaId,
+        webhookConfigured,
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        ok: false,
+        configured: true,
+        error: err?.message || 'WhatsApp Cloud API se rabta fail ho gaya.',
+      });
+    }
+  });
+
+  app.get('/api/whatsapp/delivery/:messageId', (req: Request, res: Response) => {
+    const messageId = decodeURIComponent(String(req.params.messageId || '')).trim();
+    const webhookConfigured = Boolean((process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim());
+    const record = messageId ? whatsappDeliveryStore.get(messageId) : undefined;
+    if (!record) {
+      res.json({
+        found: false,
+        messageId,
+        status: 'unknown',
+        webhookConfigured,
+      });
+      return;
+    }
+    res.json({
+      found: true,
+      ...record,
+      webhookConfigured,
+    });
+  });
+
+  app.get('/api/whatsapp/webhook', (req: Request, res: Response) => {
+    const verifyToken = (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
+    const mode = String(req.query?.['hub.mode'] || '');
+    const token = String(req.query?.['hub.verify_token'] || '');
+    const challenge = String(req.query?.['hub.challenge'] || '');
+
+    if (verifyToken && mode === 'subscribe' && token === verifyToken) {
+      res.status(200).type('text/plain').send(challenge);
+      return;
+    }
+    res.sendStatus(403);
+  });
+
+  app.post('/api/whatsapp/webhook', (req: any, res: Response) => {
+    const appSecret = (process.env.WHATSAPP_APP_SECRET || '').trim();
+    if (appSecret) {
+      const signature = String(req.headers['x-hub-signature-256'] || '');
+      const rawBuf: Buffer | undefined = req.rawBody;
+      if (!signature.startsWith('sha256=') || !rawBuf) {
+        res.sendStatus(403);
+        return;
+      }
+      const expected =
+        'sha256=' + crypto.createHmac('sha256', appSecret).update(rawBuf).digest('hex');
+      const sigBuf = Buffer.from(signature);
+      const expBuf = Buffer.from(expected);
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        res.sendStatus(403);
+        return;
+      }
+    }
+
+    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
+        for (const st of statuses) {
+          const msgId = String(st?.id || '').trim();
+          const rawStatus = String(st?.status || '').toLowerCase();
+          if (
+            msgId &&
+            (rawStatus === 'sent' ||
+              rawStatus === 'delivered' ||
+              rawStatus === 'read' ||
+              rawStatus === 'failed')
+          ) {
+            const prev = whatsappDeliveryStore.get(msgId);
+            const errObj = Array.isArray(st?.errors) ? st.errors[0] : undefined;
+            recordWhatsAppDelivery({
+              messageId: msgId,
+              recipientWaId: String(st?.recipient_id || prev?.recipientWaId || ''),
+              status: rawStatus,
+              acceptedAt: prev?.acceptedAt || Date.now(),
+              updatedAt: Date.now(),
+              errorCode: typeof errObj?.code === 'number' ? errObj.code : undefined,
+              errorMessage: errObj?.message || errObj?.title || undefined,
+              source: 'meta-webhook',
+            });
+          }
+        }
+      }
+    }
+    res.status(200).send('EVENT_RECEIVED');
+  });
+
   // Setup Vite middleware in development or serve static build in production
   let viteServerInstance: Awaited<ReturnType<typeof import('vite')['createServer']>> | null = null;
   if (!IS_PROD) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false },
-      appType: 'spa',
+    let viteReadyError: unknown = null;
+    const viteInitPromise = import('vite')
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: { middlewareMode: true, hmr: false, ws: false },
+          appType: 'spa',
+        })
+      )
+      .then((vite) => {
+        viteServerInstance = vite;
+      })
+      .catch((err) => {
+        viteReadyError = err;
+        console.error('Vite dev middleware initialization failed:', err);
+      });
+
+    app.use(async (req: Request, res: Response, next) => {
+      if (viteServerInstance) {
+        viteServerInstance.middlewares(req, res, next);
+        return;
+      }
+      await viteInitPromise;
+      if (viteServerInstance) {
+        viteServerInstance.middlewares(req, res, next);
+        return;
+      }
+      if (viteReadyError) {
+        res.status(500).send('Development bundler failed to initialize');
+        return;
+      }
+      next();
     });
-    viteServerInstance = vite;
-    app.use(vite.middlewares);
   } else {
     app.use(express.static(DIST_DIR, { maxAge: '1y', immutable: true, index: false }));
     app.get(/.*/, (_req: Request, res: Response) => {
@@ -1145,20 +1735,33 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
         return;
       }
 
+      if (msg.type === 'ping') {
+        sendToClient({ type: 'pong', ts: Date.now() });
+        return;
+      }
+
       if (msg.type === 'setup' && !session && !isConnecting) {
         isConnecting = true;
         try {
           const ai = createAiClient('v1beta');
-          const tools: any[] = [];
+          const searchTools: any[] = [];
+          const functionDecls: FunctionDeclaration[] = [];
           if (msg.useMaps) {
-            tools.push({ googleMaps: {} });
+            searchTools.push({ googleMaps: {} });
           } else {
-            if (msg.useSearch) tools.push({ googleSearch: {} });
-            const declarations: FunctionDeclaration[] = [];
-            if (msg.enableAlarmTool) declarations.push(SET_ALARM_DECLARATION);
-            if (msg.enableThemeTool) declarations.push(SET_THEME_DECLARATION);
-            if (declarations.length > 0) tools.push({ functionDeclarations: declarations });
+            if (msg.useSearch) searchTools.push({ googleSearch: {} });
+            if (msg.enableAlarmTool) functionDecls.push(SET_ALARM_DECLARATION);
+            if (msg.enableReminderTool) functionDecls.push(SET_REMINDER_DECLARATION);
+            if (msg.enableThemeTool) functionDecls.push(SET_THEME_DECLARATION);
+            if (msg.enableDeviceTool) functionDecls.push(CONTROL_DEVICE_DECLARATION);
           }
+
+          const combinedTools: any[] = [
+            ...searchTools,
+            ...(functionDecls.length > 0 ? [{ functionDeclarations: functionDecls }] : []),
+          ];
+          const functionsOnlyTools: any[] =
+            functionDecls.length > 0 ? [{ functionDeclarations: functionDecls }] : [];
 
           let openSent = false;
           const emitOpenOnce = () => {
@@ -1168,7 +1771,14 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
             }
           };
 
-          const connectLive = async (useTools: boolean) => {
+          const langSuffix =
+            msg.language === 'ur'
+              ? ' Speak in warm, crystal-clear Pakistani Urdu with natural feminine grammar ("کرتی ہوں", "سمجھتی ہوں"). When camera frames are visible, answer based directly on what you see.'
+              : msg.language === 'en'
+              ? ' Speak in warm, natural, crisp English with feminine grace (or match Urdu if the user speaks Urdu). When camera frames are visible, answer directly from what you see.'
+              : ' Speak in crisp, warm, natural Pakistani Roman Urdu / Urdu and Pakistani English with clear pronunciation and feminine grammar ("karti hoon", "samajhti hoon"). Keep spoken turns concise (1-3 sentences). When camera frames are visible, describe or help with what you actually see.';
+
+          const connectLive = async (activeTools: any[]) => {
             const liveConfig: Record<string, any> = {
               responseModalities: [Modality.AUDIO],
               speechConfig: {
@@ -1176,12 +1786,15 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
                   prebuiltVoiceConfig: { voiceName: normalizeFemaleVoiceName(msg.voice) },
                 },
               },
-              systemInstruction: withPermanentFemalePersona(msg.systemInstruction || 'You are URFI, a helpful caring Pakistani female companion and AI assistant.'),
+              systemInstruction: withPermanentFemalePersona(
+                (msg.systemInstruction || 'You are URFI, a helpful caring Pakistani female companion and AI assistant.') +
+                  langSuffix
+              ),
               inputAudioTranscription: {},
               outputAudioTranscription: {},
             };
-            if (useTools && tools.length > 0) {
-              liveConfig.tools = tools;
+            if (activeTools.length > 0) {
+              liveConfig.tools = activeTools;
             }
 
             return ai.live.connect({
@@ -1213,12 +1826,25 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
 
           let liveSession: any;
           try {
-            liveSession = await connectLive(true);
+            liveSession = await connectLive(combinedTools);
           } catch (liveErr: any) {
             const classified = classifyGeminiError(liveErr);
-            if (!classified.stopRetry && tools.length > 0) {
+            if (!classified.stopRetry && functionsOnlyTools.length > 0 && combinedTools.length > functionsOnlyTools.length) {
+              try {
+                console.info('Live connect with combined tools failed, retrying with function tools only:', classified.message);
+                liveSession = await connectLive(functionsOnlyTools);
+              } catch (fnErr: any) {
+                const fnClassified = classifyGeminiError(fnErr);
+                if (!fnClassified.stopRetry) {
+                  console.info('Live connect with function tools failed, retrying without tools:', fnClassified.message);
+                  liveSession = await connectLive([]);
+                } else {
+                  throw fnErr;
+                }
+              }
+            } else if (!classified.stopRetry && combinedTools.length > 0) {
               console.info('Live connect with tools failed, retrying without tools:', classified.message);
-              liveSession = await connectLive(false);
+              liveSession = await connectLive([]);
             } else {
               throw liveErr;
             }
@@ -1256,6 +1882,19 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
           });
         } catch (err) {
           console.warn('Live audio forward warning:', err);
+        }
+      } else if (msg.type === 'audio_end') {
+        try {
+          session.sendRealtimeInput({ audioStreamEnd: true });
+        } catch (_) {}
+      } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
+        try {
+          session.sendClientContent({
+            turns: [{ role: 'user', parts: [{ text: msg.text.trim() }] }],
+            turnComplete: true,
+          });
+        } catch (err) {
+          console.warn('Live text forward warning:', err);
         }
       } else if (msg.type === 'video' && msg.video?.data) {
         try {

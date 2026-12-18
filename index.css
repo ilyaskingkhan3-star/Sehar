@@ -11,8 +11,98 @@
 
 @layer base {
   :root,
+  [data-theme='neural-aurora'],
+  [data-theme='ilyas-cyber'],
+  [data-theme='urfi-futuristic'],
+  [data-theme='dark'] {
+    --urfi-bg: #000000;
+    --urfi-surface: #06080F;
+    --urfi-card: rgba(12, 16, 28, 0.78);
+    --urfi-card-hover: rgba(19, 25, 42, 0.92);
+    --urfi-input: #090B12;
+    --urfi-gold: #38BDF8;
+    --urfi-accent: #38BDF8;
+    --urfi-accent-hover: #22D3EE;
+    --urfi-accent-contrast: #030712;
+    --urfi-accent-soft: rgba(56, 189, 248, 0.14);
+    --urfi-olive: #0C1224;
+    --urfi-olive-bright: #38BDF8;
+    --urfi-olive-text: #7DD3FC;
+    --urfi-text: #F8FAFC;
+    --urfi-text-muted: #94A3B8;
+    --urfi-border: rgba(255, 255, 255, 0.09);
+    --urfi-border-subtle: rgba(56, 189, 248, 0.14);
+    --urfi-header-bg: rgba(0, 0, 0, 0.88);
+    --urfi-chat-font-size: 15px;
+
+    --theme-primary: #38BDF8;
+    --theme-secondary: #8B5CF6;
+    --theme-accent: #22D3EE;
+    --theme-olive: #0C1224;
+    --theme-olive-soft: rgba(56, 189, 248, 0.14);
+    --theme-dark: #000000;
+    --theme-glow: rgba(56, 189, 248, 0.28);
+    --theme-glow-strong: rgba(139, 92, 246, 0.52);
+    --theme-glow-soft: rgba(56, 189, 248, 0.12);
+    --theme-border: rgba(255, 255, 255, 0.09);
+    --theme-border-subtle: rgba(255, 255, 255, 0.06);
+    --theme-bg-subtle: rgba(255, 255, 255, 0.03);
+    --theme-bg-glass: rgba(12, 16, 28, 0.78);
+    --theme-bg-panel: rgba(6, 8, 15, 0.94);
+    --theme-page-bg: #000000;
+    --theme-page-text: #F8FAFC;
+    --theme-text-secondary: #94A3B8;
+    --theme-grid-dot: #38BDF8;
+    --theme-badge-bg: rgba(56, 189, 248, 0.15);
+    --theme-text-light: #F8FAFC;
+    --theme-text-mid: #7DD3FC;
+  }
+
+  [data-theme='deep-black-emerald'] {
+    --urfi-bg: #050507;
+    --urfi-surface: #0A0B0E;
+    --urfi-card: rgba(18, 20, 26, 0.78);
+    --urfi-card-hover: rgba(24, 28, 36, 0.92);
+    --urfi-input: #0D1016;
+    --urfi-gold: #10A37F;
+    --urfi-accent: #10A37F;
+    --urfi-accent-hover: #10B981;
+    --urfi-accent-contrast: #031A12;
+    --urfi-accent-soft: rgba(16, 163, 127, 0.16);
+    --urfi-olive: #0B1915;
+    --urfi-olive-bright: #10B981;
+    --urfi-olive-text: #34D399;
+    --urfi-text: #F9FAFB;
+    --urfi-text-muted: #9CA3AF;
+    --urfi-border: rgba(255, 255, 255, 0.09);
+    --urfi-border-subtle: rgba(16, 185, 129, 0.16);
+    --urfi-header-bg: rgba(5, 5, 7, 0.86);
+    --urfi-chat-font-size: 15px;
+
+    --theme-primary: #10A37F;
+    --theme-secondary: #059669;
+    --theme-accent: #34D399;
+    --theme-olive: #0B1915;
+    --theme-olive-soft: rgba(16, 163, 127, 0.16);
+    --theme-dark: #0A0B0E;
+    --theme-glow: rgba(16, 185, 129, 0.28);
+    --theme-glow-strong: rgba(16, 185, 129, 0.56);
+    --theme-glow-soft: rgba(16, 163, 127, 0.12);
+    --theme-border: rgba(255, 255, 255, 0.09);
+    --theme-border-subtle: rgba(255, 255, 255, 0.06);
+    --theme-bg-subtle: rgba(255, 255, 255, 0.03);
+    --theme-bg-glass: rgba(18, 20, 26, 0.78);
+    --theme-bg-panel: rgba(10, 11, 14, 0.94);
+    --theme-page-bg: #050507;
+    --theme-page-text: #F9FAFB;
+    --theme-text-secondary: #9CA3AF;
+    --theme-grid-dot: #10A37F;
+    --theme-badge-bg: rgba(16, 163, 127, 0.15);
+    --theme-text-light: #F9FAFB;
+    --theme-text-mid: #34D399;
+  }
+
   [data-theme='navy-gold'],
-  [data-theme='dark'],
   [data-theme='chatgpt-pro'],
   [data-theme='crimson-amber'],
   [data-theme='quantum-gold'] {
@@ -102,30 +192,7 @@
     --theme-text-mid: #8A6204;
   }
 
-  [data-theme='ilyas-cyber'],
-  [data-theme='urfi-futuristic'],
-  [data-theme='neural-aurora'] {
-    --urfi-bg: #0B132B;
-    --urfi-surface: #070E20;
-    --urfi-card: #131E3A;
-    --urfi-card-hover: #1A274A;
-    --urfi-input: #101A34;
-    --urfi-gold: #38BDF8;
-    --urfi-accent: #38BDF8;
-    --urfi-accent-hover: #0EA5E9;
-    --urfi-accent-contrast: #070E20;
-    --urfi-accent-soft: rgba(56, 189, 248, 0.15);
-    --urfi-text: #FFFFFF;
-    --urfi-text-muted: #CBD5E1;
-    --urfi-border: #23335A;
-    --urfi-border-subtle: rgba(255, 255, 255, 0.08);
-    --urfi-header-bg: rgba(11, 19, 43, 0.94);
-    --theme-primary: #38BDF8;
-    --theme-accent: #7DD3FC;
-    --theme-page-bg: #0B132B;
-    --theme-page-text: #FFFFFF;
-    --theme-text-secondary: #CBD5E1;
-  }
+  /* Explicit futuristic OLED overrides are inherited from :root above for neural-aurora, ilyas-cyber, urfi-futuristic */
 
   [data-theme='cyber-violet'] {
     --urfi-bg: #0B132B;
@@ -210,9 +277,24 @@
     box-shadow: 0 4px 16px var(--theme-glow-strong);
   }
   .glass-panel {
-    background: var(--urfi-card, #2F2F2F);
-    border: 1px solid var(--urfi-border, #3A3A3A);
+    background: var(--urfi-card, rgba(18, 20, 26, 0.78));
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--urfi-border, rgba(255, 255, 255, 0.09));
     transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .urfi-glass-card {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(18, 20, 26, 0.72) 100%);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--urfi-border, rgba(255, 255, 255, 0.09));
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  }
+  .urfi-voice-orb-glow {
+    box-shadow:
+      0 0 0 1px var(--urfi-accent-soft, rgba(56, 189, 248, 0.22)),
+      0 0 38px var(--theme-glow, rgba(56, 189, 248, 0.32)),
+      0 12px 32px rgba(0, 0, 0, 0.65);
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;

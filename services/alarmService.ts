@@ -1,4 +1,14 @@
-import { Alarm } from '../types';
+import { Alarm, Reminder } from '../types';
+
+export interface ParsedReminderIntent {
+  isReminderIntent: boolean;
+  reminder?: {
+    title: string;
+    date: string;
+    time: string;
+  };
+  missingTime?: boolean;
+}
 
 export interface ParsedAlarmIntent {
   isAlarmIntent: boolean;
@@ -363,4 +373,75 @@ export function startAlarmLoop(): () => void {
     clearInterval(intervalId);
     clearTimeout(safetyTimeoutId);
   };
+}
+
+/**
+ * Parses natural-language reminder commands such as:
+ * - "Remind me to call Ali at 6 PM"
+ * - "Set a reminder for 8:30 AM to take medicine"
+ * - "10 minute baad yaad dilana chai peeni hai"
+ * - "Mujhe 5 baje meeting ka yaad dilao"
+ */
+export function parseReminderCommand(input: string, now: Date = new Date()): ParsedReminderIntent {
+  const raw = input.trim();
+  if (!raw) return { isReminderIntent: false };
+
+  const lower = raw.toLowerCase();
+  const hasReminderKeyword =
+    /\b(remind\s+me|set\s+(a\s+)?reminder|add\s+(a\s+)?reminder|reminder\s+(for|at|lagao|set|rakh)|yaad\s*(dila|dilana|dilao|karwa|rakh))\b/i.test(
+      lower
+    );
+
+  if (!hasReminderKeyword) {
+    return { isReminderIntent: false };
+  }
+
+  // Extract a clean reminder title
+  let title = raw
+    .replace(/\b(please|urfi|mujhe|mjhe|kindly|yaad\s*(dila|dilana|dilao|dila\s*dena|karwa\s*dena)|set\s+(a\s+)?reminder|add\s+(a\s+)?reminder|remind\s+me)\b/gi, ' ')
+    .replace(/\b(at|for|in|after|on|to)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|minutes?|mins?|hours?|hrs?|seconds?|secs?|baje|minute|ghanta|ghante)?\b/gi, ' ')
+    .replace(/\b(tomorrow|today|tonight|kal|aaj|subah|shaam|sham|raat|baad)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (title.toLowerCase().startsWith('to ')) {
+    title = title.slice(3).trim();
+  }
+  if (!title || title.length < 2) {
+    title = 'URFI Reminder';
+  }
+
+  // Reuse time parsing logic by normalizing keyword into alarm parser
+  const normalizedForTime = raw
+    .replace(/\b(remind\s+me|set\s+(a\s+)?reminder|add\s+(a\s+)?reminder|reminder)\b/i, 'set alarm')
+    .replace(/\byaad\s*(dila|dilana|dilao|dila\s*dena)\b/i, 'alarm set karo');
+
+  const timeParsed = parseAlarmCommand(normalizedForTime, now);
+  if (timeParsed.alarm) {
+    return {
+      isReminderIntent: true,
+      reminder: {
+        title,
+        date: timeParsed.alarm.date,
+        time: timeParsed.alarm.time,
+      },
+    };
+  }
+
+  return { isReminderIntent: true, missingTime: true };
+}
+
+export function triggerReminderBrowserNotification(reminder: Reminder): void {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+
+  try {
+    new Notification(`URFI Reminder · ${formatAlarmTime12h(reminder.time)}`, {
+      body: reminder.title,
+      tag: reminder.id,
+      requireInteraction: true,
+    });
+  } catch (err) {
+    console.warn('Reminder browser notification failed:', err);
+  }
 }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, Clock, Calendar, Plus, Trash2, CheckCircle, AlertCircle, Volume2, ShieldAlert } from 'lucide-react';
+import { Bell, Clock, Calendar, Plus, Trash2, CheckCircle, Volume2, ShieldAlert } from 'lucide-react';
 import { Reminder, UserProfile } from '../types';
+import { playAlarmChimeOnce } from '../services/alarmService';
 
 interface RemindersViewProps {
   profile: UserProfile;
@@ -48,6 +49,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
       date,
       time,
       completed: false,
+      notified: false,
       createdAt: Date.now(),
     };
 
@@ -65,44 +67,27 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
     );
   };
 
-  // Play gentle alert tone
-  const playChime = () => {
-    try {
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.15); // A5
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.6);
-    } catch (e) {}
-  };
-
   return (
-    <div className="w-full max-w-4xl mx-auto px-2 sm:px-4 py-4 space-y-6">
+    <div className="w-full max-w-4xl mx-auto px-2 sm:px-4 py-3 space-y-5">
       {/* Platform Notification Disclaimer */}
-      <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 flex items-start gap-3">
+      <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-[var(--urfi-text)] flex items-start gap-3">
         <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <p className="font-semibold">
+          <p className="font-semibold text-amber-300">
             {isUrdu ? 'اطلاع برائے نوٹیفکیشن:' : isRoman ? 'Notification Notice:' : 'Platform Notice:'}
           </p>
-          <p className="text-amber-200/90 leading-relaxed font-sans">
-            {isUrdu 
-              ? 'ویب براؤزر یا سیکیورٹی سینڈ باکس میں بیک گراؤنڈ سسٹم نوٹیفکیشن محدود ہو سکتے ہیں۔ جب تک ایپلیکیشن کھلی رہے گی، الرٹس اور چائمز وقت پر بجیں گے۔'
+          <p className="text-[var(--urfi-text-muted)] leading-relaxed font-sans">
+            {isUrdu
+              ? 'ویب براؤزر میں بیک گراؤنڈ سسٹم نوٹیفکیشن محدود ہو سکتے ہیں۔ جب تک ایپلیکیشن کھلی رہے گی، الرٹس اور چائمز وقت پر بجیں گے۔'
               : isRoman
-              ? 'Web preview sandbox mein background system notifications limited ho sakti hain. App khuli rehne par in-app reminders barwaqt chalte hain.'
-              : 'Background notifications may be restricted in sandboxed browser iframes. In-app alerts and sounds will function when the application is active.'}
+              ? 'Web preview mein background notifications limited ho sakti hain. App khuli rehne par in-app reminders aur sound chimes barwaqt chalte hain.'
+              : 'Background notifications may be restricted in browsers. In-app alerts and sound chimes trigger accurately while URFI is open.'}
           </p>
-          {notifPermission !== 'granted' && (
+          {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
             <button
+              type="button"
               onClick={requestPermission}
-              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold cursor-pointer border border-amber-500/30"
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold cursor-pointer border border-amber-500/35"
             >
               <Bell className="w-3.5 h-3.5" />
               <span>{isUrdu ? 'براؤزر پرمیشن فعال کریں' : 'Enable Browser Permission'}</span>
@@ -112,48 +97,53 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
       </div>
 
       {/* Add Reminder Form */}
-      <div className="p-6 rounded-3xl glass-panel border border-[var(--theme-border)] shadow-xl space-y-4">
-        <h3 className="text-sm font-mono uppercase tracking-widest text-[var(--theme-primary)] font-bold flex items-center gap-2">
-          <Bell className="w-4 h-4" />
-          <span>{isUrdu ? 'نئی یاد دہانی (Reminder) مقرر کریں' : isRoman ? 'Naya Reminder Set Karein' : 'Schedule Reminder'}</span>
-        </h3>
+      <div className="p-5 rounded-3xl urfi-glass-card shadow-xl space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-xs sm:text-sm font-mono uppercase tracking-widest text-[var(--urfi-accent)] font-bold flex items-center gap-2">
+            <Bell className="w-4 h-4" />
+            <span>{isUrdu ? 'نئی یاد دہانی مقرر کریں' : isRoman ? 'Naya Reminder Set Karein' : 'Schedule Reminder'}</span>
+          </h3>
+          <span className="text-[11px] text-[var(--urfi-text-muted)] font-mono">
+            Voice / Chat: &ldquo;Remind me to call Ali at 6 PM&rdquo;
+          </span>
+        </div>
 
         <form onSubmit={handleAdd} className="space-y-3">
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={isUrdu ? 'یاد دہانی کا عنوان (مثلاً ڈاکٹر کی اپائنٹمنٹ، دوا، میٹنگ)...' : 'Reminder Title...'}
-            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[var(--theme-primary)]"
+            placeholder={isUrdu ? 'یاد دہانی کا عنوان (مثلاً ڈاکٹر کی اپائنٹمنٹ، دوا، میٹنگ)...' : 'Reminder title (e.g. Take medicine, Call Ali)...'}
+            className="w-full min-h-[42px] bg-[var(--urfi-input)] border border-[var(--urfi-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--urfi-text)] placeholder:text-[var(--urfi-text-muted)] outline-none focus:border-[var(--urfi-accent)]"
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
-              <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+            <div className="flex items-center gap-2 bg-[var(--urfi-input)] border border-[var(--urfi-border)] rounded-xl px-3 py-2 focus-within:border-[var(--urfi-accent)]">
+              <Calendar className="w-4 h-4 text-[var(--urfi-text-muted)] shrink-0" />
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="bg-transparent text-xs text-white outline-none w-full"
+                aria-label="Reminder date"
+                className="bg-transparent text-xs text-[var(--urfi-text)] outline-none w-full"
               />
             </div>
 
-            <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
-              <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+            <div className="flex items-center gap-2 bg-[var(--urfi-input)] border border-[var(--urfi-border)] rounded-xl px-3 py-2 focus-within:border-[var(--urfi-accent)]">
+              <Clock className="w-4 h-4 text-[var(--urfi-text-muted)] shrink-0" />
               <input
                 type="time"
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                className="bg-transparent text-xs text-white outline-none w-full"
+                aria-label="Reminder time"
+                className="bg-transparent text-xs text-[var(--urfi-text)] outline-none w-full"
               />
             </div>
 
             <button
               type="submit"
-              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-bold text-xs text-slate-950 transition-all active:scale-95 shadow-lg cursor-pointer"
-              style={{
-                backgroundColor: 'var(--theme-primary)',
-              }}
+              disabled={!title.trim()}
+              className="min-h-[42px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl font-bold text-xs bg-[var(--urfi-accent)] hover:bg-[var(--urfi-accent-hover)] text-[var(--urfi-accent-contrast)] transition-all active:scale-95 shadow-lg cursor-pointer disabled:opacity-40"
             >
               <Plus className="w-4 h-4" />
               <span>{isUrdu ? 'محفوظ کریں' : 'Set Reminder'}</span>
@@ -165,15 +155,16 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
       {/* Reminders List */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
-          <h4 className="text-xs font-mono uppercase tracking-wider text-slate-400">
+          <h4 className="text-xs font-mono uppercase tracking-wider text-[var(--urfi-text-muted)]">
             {isUrdu ? 'مقررہ یاد دہانیاں' : 'Scheduled Reminders'} ({reminders.length})
           </h4>
           <button
-            onClick={playChime}
-            className="text-[11px] text-[var(--theme-primary)] hover:underline flex items-center gap-1 cursor-pointer"
+            type="button"
+            onClick={() => playAlarmChimeOnce()}
+            className="text-[11px] text-[var(--urfi-accent)] hover:underline flex items-center gap-1 cursor-pointer"
           >
-            <Volume2 className="w-3 h-3" />
-            <span>{isUrdu ? 'چائم ٹیسٹ کریں' : 'Test Sound'}</span>
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>{isUrdu ? 'چائم ٹیسٹ کریں' : 'Test Chime'}</span>
           </button>
         </div>
 
@@ -181,28 +172,30 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
           {reminders.map((rem) => (
             <div
               key={rem.id}
-              className={`p-4 rounded-2xl glass-panel border transition-all flex items-center justify-between gap-3 group ${
-                rem.completed ? 'opacity-50 border-white/5' : 'border-[var(--theme-border-subtle)] hover:border-[var(--theme-border)]'
+              className={`p-4 rounded-2xl urfi-glass-card transition-all flex items-center justify-between gap-3 group ${
+                rem.completed ? 'opacity-55' : 'hover:border-[var(--urfi-accent)]/50'
               }`}
             >
               <div className="flex items-center gap-3 flex-1 min-w-0">
                 <button
+                  type="button"
                   onClick={() => handleToggle(rem.id)}
-                  className="text-[var(--theme-primary)] hover:scale-110 transition-transform cursor-pointer shrink-0"
+                  className="hover:scale-110 transition-transform cursor-pointer shrink-0"
+                  aria-label={rem.completed ? 'Mark reminder active' : 'Mark reminder completed'}
                 >
-                  <CheckCircle className={`w-5 h-5 ${rem.completed ? 'text-emerald-400' : 'text-slate-500'}`} />
+                  <CheckCircle className={`w-5 h-5 ${rem.completed ? 'text-emerald-400' : 'text-[var(--urfi-text-muted)]'}`} />
                 </button>
 
                 <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-medium ${rem.completed ? 'line-through text-slate-400' : 'text-slate-100'}`}>
+                  <p className={`text-sm font-medium ${rem.completed ? 'line-through text-[var(--urfi-text-muted)]' : 'text-[var(--urfi-text)]'}`}>
                     {rem.title}
                   </p>
-                  <div className="flex items-center gap-3 text-xs text-slate-400 mt-1 font-mono">
+                  <div className="flex items-center gap-3 text-xs text-[var(--urfi-text-muted)] mt-1 font-mono">
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3 h-3" />
                       <span>{rem.date}</span>
                     </span>
-                    <span className="flex items-center gap-1 text-[var(--theme-text-mid)] font-semibold">
+                    <span className="flex items-center gap-1 text-[var(--urfi-accent)] font-semibold">
                       <Clock className="w-3 h-3" />
                       <span>{rem.time}</span>
                     </span>
@@ -211,9 +204,11 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={() => handleDelete(rem.id)}
-                className="p-2 text-slate-400 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                className="p-2 text-[var(--urfi-text-muted)] hover:text-rose-400 transition-colors rounded-lg hover:bg-rose-500/10 cursor-pointer shrink-0"
                 title="Delete"
+                aria-label="Delete reminder"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -221,8 +216,8 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
           ))}
 
           {reminders.length === 0 && (
-            <div className="p-12 text-center text-slate-400 glass-panel rounded-3xl border border-[var(--theme-border-subtle)] space-y-2">
-              <Bell className="w-8 h-8 mx-auto text-slate-500" />
+            <div className="p-12 text-center text-[var(--urfi-text-muted)] urfi-glass-card rounded-3xl space-y-2">
+              <Bell className="w-8 h-8 mx-auto opacity-60" />
               <p>{isUrdu ? 'کوئی یاد دہانی شیڈول نہیں ہے۔' : 'No active reminders.'}</p>
             </div>
           )}

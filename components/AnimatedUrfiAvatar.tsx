@@ -121,16 +121,16 @@ export const AnimatedUrfiAvatar: React.FC<AnimatedUrfiAvatarProps> = ({
             isSpeaking
               ? 'var(--urfi-accent)'
               : isListening
-              ? 'rgba(212, 175, 55, 0.55)'
+              ? 'var(--urfi-accent-hover, var(--urfi-accent))'
               : isThinking
-              ? 'rgba(147, 197, 253, 0.5)'
+              ? 'rgba(52, 211, 153, 0.55)'
               : 'var(--urfi-border)'
           }`,
           boxShadow:
             isSpeaking && !speakerMuted
-              ? `0 0 ${18 + Math.round(speakIntensity * 26)}px rgba(212, 175, 55, 0.42)`
+              ? `0 0 ${20 + Math.round(speakIntensity * 28)}px var(--theme-glow-strong, rgba(16, 185, 129, 0.55))`
               : isListening
-              ? `0 0 ${12 + Math.round(micAudioLevel * 20)}px rgba(212, 175, 55, 0.25)`
+              ? `0 0 ${14 + Math.round(micAudioLevel * 22)}px var(--theme-glow, rgba(16, 185, 129, 0.35))`
               : 'none',
         }}
       />

@@ -1,6 +1,7 @@
 import { UrfiMoodType } from '../types';
 
 export type ThemeId =
+  | 'deep-black-emerald'
   | 'navy-gold'
   | 'chatgpt-pro'
   | 'holographic-cyber'
@@ -299,6 +300,20 @@ export const MOOD_THEME_PALETTES: Record<UrfiMoodType, MoodThemePalette> = {
 };
 
 export const THEMES: Record<ThemeId, ThemeConfig> = {
+  'deep-black-emerald': {
+    id: 'deep-black-emerald',
+    name: 'Deep Black & Emerald',
+    subtitle: 'Pure Obsidian Black & Luminous Emerald Glass',
+    badge: 'Flagship Default',
+    primaryColor: '#10A37F',
+    secondaryColor: '#059669',
+    accentColor: '#34D399',
+    darkColor: '#050507',
+    glowColor: 'rgba(16, 185, 129, 0.34)',
+    glowStrong: 'rgba(16, 185, 129, 0.72)',
+    personality: 'Pure deep black OLED canvas paired with sleek frosted glassmorphism and vibrant Emerald accents.',
+    previewColors: ['#050507', '#0A0B0E', '#10A37F', '#34D399'],
+  },
   'navy-gold': {
     id: 'navy-gold',
     name: 'Royal Navy & Gold',
@@ -401,17 +416,17 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
   'neural-aurora': {
     id: 'neural-aurora',
-    name: 'Neural Aurora',
-    subtitle: 'Futuristic AI',
-    badge: 'Neural Aurora',
-    primaryColor: '#00f0ff',
-    secondaryColor: '#a855f7',
-    accentColor: '#c084fc',
-    darkColor: '#050811',
-    glowColor: 'rgba(0, 240, 255, 0.35)',
-    glowStrong: 'rgba(0, 240, 255, 0.7)',
-    personality: 'Next-generation AI interface with midnight-black depth, electric cyan, and soft violet aurora.',
-    previewColors: ['#00f0ff', '#a855f7', '#050811', '#080d1e'],
+    name: 'Neural Aurora OLED',
+    subtitle: 'Pure OLED Black · Blue, Purple & Cyan',
+    badge: 'Flagship Default',
+    primaryColor: '#38BDF8',
+    secondaryColor: '#8B5CF6',
+    accentColor: '#22D3EE',
+    darkColor: '#000000',
+    glowColor: 'rgba(56, 189, 248, 0.34)',
+    glowStrong: 'rgba(139, 92, 246, 0.68)',
+    personality: 'Pure OLED black canvas paired with futuristic electric blue, violet purple, and crisp cyan lighting.',
+    previewColors: ['#000000', '#38BDF8', '#8B5CF6', '#22D3EE'],
   },
   'urfi-futuristic': {
     id: 'urfi-futuristic',
@@ -500,9 +515,9 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
 };
 
-export const DEFAULT_THEME: ThemeId = 'navy-gold';
+export const DEFAULT_THEME: ThemeId = 'neural-aurora';
 
-const CHATGPT_THEME_MIGRATION_KEY = 'urfi_navy_gold_theme_v2';
+const CHATGPT_THEME_MIGRATION_KEY = 'urfi_oled_aurora_v5';
 const PORTRAIT_SELECTION_KEY = 'urfi_portrait_backdrop_choice';
 
 export function getStoredPortraitSelection(): string {
@@ -713,6 +728,16 @@ export interface ParsedThemeCommand {
 }
 
 const THEME_ALIAS_MAP: Array<{ id: ThemeId; patterns: RegExp[] }> = [
+  {
+    id: 'deep-black-emerald',
+    patterns: [
+      /\bdeep\s*black\b/i,
+      /\bemerald\b/i,
+      /\bobsidian\s*emerald\b/i,
+      /\bgreen\s*(?:and|&)?\s*black\b/i,
+      /\bsabz\b/i,
+    ],
+  },
   {
     id: 'navy-gold',
     patterns: [

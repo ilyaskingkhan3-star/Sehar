@@ -75,75 +75,62 @@ export async function fetchCityWeather(cityName: string): Promise<WeatherData> {
     }
   }
 
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('Internet connection nahi hai (Offline). Live mausam dekhne ke liye network check karein.');
+  }
+
   try {
     const weatherRes = await fetch(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,uv_index_max&timezone=auto`
     );
 
-    if (weatherRes.ok) {
-      const data = await weatherRes.json();
-      const current = data.current || {};
-      const daily = data.daily || {};
-
-      const codeInfo = mapWeatherCode(current.weather_code ?? 0);
-      const temp = Math.round(current.temperature_2m ?? 26);
-      const feelsLike = Math.round(current.apparent_temperature ?? temp);
-      const humidity = Math.round(current.relative_humidity_2m ?? 50);
-      const windSpeed = Math.round(current.wind_speed_10m ?? 12);
-      const uvIndex = Math.round((daily.uv_index_max && daily.uv_index_max[0]) ?? 6);
-
-      const forecast: WeatherDayForecast[] = [];
-      const times: string[] = daily.time || [];
-      for (let i = 0; i < Math.min(times.length, 5); i++) {
-        const dateObj = new Date(times[i]);
-        const dayIdx = dateObj.getDay();
-        const dCode = (daily.weather_code && daily.weather_code[i]) ?? 0;
-        const dInfo = mapWeatherCode(dCode);
-        forecast.push({
-          day: `${DAYS_SHORT[dayIdx]} (${DAYS_URDU[dayIdx]})`,
-          tempMax: Math.round(daily.temperature_2m_max[i] ?? temp + 2),
-          tempMin: Math.round(daily.temperature_2m_min[i] ?? temp - 5),
-          condition: dInfo.urdu,
-          icon: dInfo.icon,
-        });
-      }
-
-      return {
-        city: resolvedName,
-        country,
-        temp,
-        condition: `${codeInfo.icon} ${codeInfo.urdu}`,
-        humidity,
-        windSpeed,
-        feelsLike,
-        uvIndex,
-        summaryUrdu: `${resolvedName} میں درجہ حرارت ${temp}°C ہے، ${codeInfo.urdu} ہے۔ نمی ${humidity}٪ اور ہوا کی رفتار ${windSpeed} کلومیٹر فی گھنٹہ ہے۔`,
-        summaryRoman: `${resolvedName} mein temperature ${temp}°C hai, mausam ${codeInfo.condition} hai. Humidity ${humidity}% aur wind speed ${windSpeed} km/h hai.`,
-        summaryEnglish: `In ${resolvedName}, the temperature is ${temp}°C with ${codeInfo.condition}. Humidity is ${humidity}% and wind speed is ${windSpeed} km/h.`,
-        forecast,
-      };
+    if (!weatherRes.ok) {
+      throw new Error(`Weather API error (${weatherRes.status})`);
     }
-  } catch (err) {
-    console.error('Weather fetch error:', err);
-  }
 
-  // Graceful offline fallback
-  return {
-    city: resolvedName,
-    country,
-    temp: 28,
-    condition: '☀️ معتدل اور خوشگوار',
-    humidity: 48,
-    windSpeed: 14,
-    feelsLike: 29,
-    uvIndex: 6,
-    summaryUrdu: `${resolvedName} میں عمومی درجہ حرارت 28°C اور موسم خوشگوار ہے۔`,
-    summaryRoman: `${resolvedName} mein normal temperature 28°C aur mausam khushgawar hai.`,
-    summaryEnglish: `In ${resolvedName}, the temperature is 28°C with pleasant conditions.`,
-    forecast: [
-      { day: 'آج (Today)', tempMax: 30, tempMin: 22, condition: 'صاف مطلع', icon: '☀️' },
-      { day: 'کل (Tomorrow)', tempMax: 31, tempMin: 23, condition: 'جزوی بادل', icon: '🌤️' },
-      { day: 'پرسوں (Day After)', tempMax: 29, tempMin: 21, condition: 'ہلکی ہوا', icon: '⛅' },
-    ],
-  };
+    const data = await weatherRes.json();
+    const current = data.current || {};
+    const daily = data.daily || {};
+
+    const codeInfo = mapWeatherCode(current.weather_code ?? 0);
+    const temp = Math.round(current.temperature_2m ?? 0);
+    const feelsLike = Math.round(current.apparent_temperature ?? temp);
+    const humidity = Math.round(current.relative_humidity_2m ?? 0);
+    const windSpeed = Math.round(current.wind_speed_10m ?? 0);
+    const uvIndex = Math.round((daily.uv_index_max && daily.uv_index_max[0]) ?? 0);
+
+    const forecast: WeatherDayForecast[] = [];
+    const times: string[] = daily.time || [];
+    for (let i = 0; i < Math.min(times.length, 5); i++) {
+      const dateObj = new Date(times[i]);
+      const dayIdx = dateObj.getDay();
+      const dCode = (daily.weather_code && daily.weather_code[i]) ?? 0;
+      const dInfo = mapWeatherCode(dCode);
+      forecast.push({
+        day: `${DAYS_SHORT[dayIdx]} (${DAYS_URDU[dayIdx]})`,
+        tempMax: Math.round(daily.temperature_2m_max[i] ?? temp),
+        tempMin: Math.round(daily.temperature_2m_min[i] ?? temp),
+        condition: dInfo.urdu,
+        icon: dInfo.icon,
+      });
+    }
+
+    return {
+      city: resolvedName,
+      country,
+      temp,
+      condition: `${codeInfo.icon} ${codeInfo.urdu}`,
+      humidity,
+      windSpeed,
+      feelsLike,
+      uvIndex,
+      summaryUrdu: `${resolvedName} میں درجہ حرارت ${temp}°C ہے، ${codeInfo.urdu} ہے۔ نمی ${humidity}٪ اور ہوا کی رفتار ${windSpeed} کلومیٹر فی گھنٹہ ہے۔`,
+      summaryRoman: `${resolvedName} mein temperature ${temp}°C hai, mausam ${codeInfo.condition} hai. Humidity ${humidity}% aur wind speed ${windSpeed} km/h hai.`,
+      summaryEnglish: `In ${resolvedName}, the temperature is ${temp}°C with ${codeInfo.condition}. Humidity is ${humidity}% and wind speed is ${windSpeed} km/h.`,
+      forecast,
+    };
+  } catch (err: any) {
+    console.error('Weather fetch error:', err);
+    throw new Error(err?.message || 'Live mausam ki maloomat hasil nahi ho sakin. Dobara try karein.');
+  }
 }

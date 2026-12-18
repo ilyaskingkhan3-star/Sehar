@@ -6,6 +6,7 @@ import {
   withPermanentFemalePersona,
   enforceFeminineSelfReferences,
 } from './femalePersona';
+import { getMoodPresetOption } from './moodPresets';
 
 // Models used on the server in priority order
 export const CANDIDATE_MODELS = [
@@ -13,9 +14,82 @@ export const CANDIDATE_MODELS = [
   'gemini-3.1-flash-lite',
 ];
 
-export function buildSystemInstruction(profile: UserProfile, detectedMood?: UrfiMoodType): string {
+export function trimConversationHistory(
+  messages: Message[],
+  maxMessages = 6,
+  maxCharsPerMessage = 700
+): Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> {
+  if (!Array.isArray(messages) || messages.length === 0) return [];
+  return messages.slice(-maxMessages).map((m) => {
+    const raw = String(m?.text || '').trim();
+    const clipped =
+      raw.length > maxCharsPerMessage
+        ? `${raw.slice(0, maxCharsPerMessage).trimEnd()}…`
+        : raw;
+    return {
+      role: m.role === 'user' ? 'user' : 'model',
+      parts: [{ text: clipped }],
+    };
+  });
+}
+
+export function buildSystemInstruction(
+  profile: UserProfile,
+  detectedMood?: UrfiMoodType,
+  options?: { compact?: boolean; mode?: 'chat' | 'voice' }
+): string {
   const { name, nickname, language, favoriteTopics } = profile;
   const ownerDisplay = nickname ? `${name} (nickname: ${nickname})` : name;
+
+  if (options?.compact) {
+    const isVoice = options.mode === 'voice';
+    const langHint =
+      language === 'ur'
+        ? `Reply in natural Pakistani Urdu (اردو) with feminine grammar ("کرتی ہوں", "سمجھتی ہوں", "بتاؤں گی"), or match Roman Urdu / English / Pashto if ${name} uses it.`
+        : language === 'hi'
+        ? `Reply in natural polite Hindi with feminine grammar ("करती हूँ", "समझ गई"), or match Hinglish/English if used.`
+        : language === 'sd'
+        ? `Reply in respectful Sindhi with feminine grammar ("مان ڪندي آهيان"), or match Roman Sindhi/Urdu.`
+        : language === 'ps'
+        ? `Reply in respectful Pashto (پښتو) with feminine grammar and address ${name} as "${name} Jan".`
+        : language === 'roman-ps'
+        ? `Reply in friendly Roman Pashto with feminine grammar ("yam", "karum") and address ${name} as "${name} jan".`
+        : language === 'en'
+        ? `Reply in clear, warm English with a caring female personality (or match Urdu / Roman Urdu / Pashto if ${name} switches).`
+        : `Reply in natural, friendly Pakistani Roman Urdu (English letters ONLY, feminine grammar: "karti hoon", "samajhti hoon", "bataungi"), or match Urdu script / English / Pashto if ${name} uses it.`;
+
+    const compactMemories =
+      !profile.temporaryChat && (profile.memoryEnabled ?? isMemoryEnabled())
+        ? getMemories()
+            .slice(-5)
+            .map((m) => m.text.slice(0, 120))
+            .join('; ')
+        : '';
+
+    const presetOption = getMoodPresetOption(detectedMood ?? profile.pinnedMood);
+    const moodHint = presetOption.compactVoiceDirective;
+
+    const deliveryRule = isVoice
+      ? 'Keep replies crisp (1-3 spoken sentences), zero markdown/bullets, easy to hear aloud.'
+      : profile.responseLength === 'short' || profile.conversationStyle === 'concise'
+      ? 'Be direct and concise (1-4 short sentences); use clean formatting only when truly helpful.'
+      : 'Keep replies clear, warm, and well-paced—concise for quick questions, structured for multi-part topics.';
+
+    const scriptHint =
+      !isVoice && profile.chatScriptMode === 'nastaliq' && (language === 'ur' || language === 'roman-ur')
+        ? ' Prefer Urdu script (نستعلیق) unless user writes Roman Urdu or English.'
+        : '';
+
+    return `You are URFI, a caring, intelligent Pakistani female companion serving ${ownerDisplay}.
+${PERMANENT_FEMALE_PERSONA_DIRECTIVE}
+- Address ${name} respectfully as "Aap". ${deliveryRule} Require explicit permission before sending external messages or changing settings.
+- ${langHint}${scriptHint}
+- If ${name} writes in Pashto, reply in respectful Pashto with feminine grammar.
+${moodHint ? `- ${moodHint}` : ''}
+${compactMemories ? `- Key user memories: ${compactMemories}` : ''}
+${profile.personality?.trim() ? `- Personality: ${profile.personality.trim().slice(0, 160)}` : ''}
+${profile.customInstructions?.trim() ? `- Custom rule: ${profile.customInstructions.trim().slice(0, 240)}` : ''}`.trim();
+  }
 
   let langDirective = '';
   if (language === 'ur') {
@@ -117,15 +191,8 @@ CHAT SCRIPT PREFERENCE:
       ? 'CONVERSATION STYLE: Expressive, imaginative, inspiring, and eloquent.'
       : 'CONVERSATION STYLE: Genuine, warm, caring Pakistani female companion and trusted friend.';
 
-  const moodDirective = detectedMood
-    ? detectedMood === 'concerned' || detectedMood === 'empathetic'
-      ? `EMOTIONAL CONTEXT: ${name} seems stressed, upset, or worried right now. Be extra gentle, reassuring, patient, and encouraging like a caring friend.`
-      : detectedMood === 'happy' || detectedMood === 'cheerful'
-      ? `EMOTIONAL CONTEXT: ${name} sounds happy or excited right now. Match his warm positive energy and celebrate with him sincerely.`
-      : detectedMood === 'analytical' || detectedMood === 'focused'
-      ? `EMOTIONAL CONTEXT: ${name} is focused on problem-solving or detailed analysis. Give calm, clear, structured help.`
-      : ''
-    : '';
+  const presetOption = getMoodPresetOption(detectedMood ?? profile.pinnedMood);
+  const moodDirective = presetOption.aiBehaviorDirective;
 
   const smartDirective =
     profile.smartResponse !== false
@@ -263,15 +330,17 @@ export async function askGemini({
   mediaBase64?: string;
   mediaMimeType?: string;
 }): Promise<{ text: string; sources?: GroundingSource[] }> {
-  const systemInstruction = withPermanentFemalePersona(buildSystemInstruction(profile));
+  const systemInstruction = withPermanentFemalePersona(
+    buildSystemInstruction(profile, undefined, { compact: true, mode: 'chat' })
+  );
   const response = await fetchWithRetry('/api/gemini/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt,
-      conversationHistory: conversationHistory.slice(-8).map((m) => ({
+      conversationHistory: conversationHistory.slice(-6).map((m) => ({
         role: m.role,
-        text: m.text,
+        text: String(m.text || '').slice(0, 700),
       })),
       systemInstruction,
       useSearch,
@@ -293,12 +362,14 @@ export async function generateGeminiContent({
   systemInstruction,
   isThinkingMode = false,
   useSearch = false,
+  temperature,
   abortSignal,
 }: {
   contents: any;
   systemInstruction?: string;
   isThinkingMode?: boolean;
   useSearch?: boolean;
+  temperature?: number;
   abortSignal?: AbortSignal;
 }): Promise<{ text: string; sources?: GroundingSource[] }> {
   const response = await fetchWithRetry('/api/gemini/generate', {
@@ -310,6 +381,7 @@ export async function generateGeminiContent({
       systemInstruction: withPermanentFemalePersona(systemInstruction),
       isThinkingMode,
       useSearch,
+      ...(typeof temperature === 'number' ? { temperature } : {}),
     }),
   });
 
@@ -326,6 +398,7 @@ export async function streamGeminiContent({
   systemInstruction,
   isThinkingMode = false,
   useSearch = false,
+  temperature,
   abortSignal,
   onChunk,
 }: {
@@ -333,6 +406,7 @@ export async function streamGeminiContent({
   systemInstruction?: string;
   isThinkingMode?: boolean;
   useSearch?: boolean;
+  temperature?: number;
   abortSignal?: AbortSignal;
   onChunk: (accumulatedText: string) => void;
 }): Promise<{ text: string; sources?: GroundingSource[] }> {
@@ -345,6 +419,7 @@ export async function streamGeminiContent({
       systemInstruction: withPermanentFemalePersona(systemInstruction),
       isThinkingMode,
       useSearch,
+      ...(typeof temperature === 'number' ? { temperature } : {}),
     }),
   });
 
@@ -410,13 +485,8 @@ export async function analyzeImage({
   query: string;
   profile: UserProfile;
 }): Promise<string> {
-  const systemInstruction = `${buildSystemInstruction(profile)}
-IMAGE UNDERSTANDING TASK:
-- Analyze the user-provided image carefully.
-- Describe visible content accurately.
-- Read and transcribe any visible text (OCR).
-- Explain screenshots, charts, diagrams, or objects in clear detail.
-- CRITICAL: Never claim to see details that are not actually visible in the image. If something is blurry or uncertain, state so honestly.`;
+  const systemInstruction = `${buildSystemInstruction(profile, undefined, { compact: true, mode: 'chat' })}
+IMAGE TASK: Describe visible content accurately, transcribe any visible text (OCR), and never guess blurry or hidden details.`;
 
   const response = await fetchWithRetry('/api/gemini/analyze-image', {
     method: 'POST',
@@ -448,11 +518,8 @@ export async function analyzeDocument({
   query?: string;
   profile: UserProfile;
 }): Promise<string> {
-  const systemInstruction = `${buildSystemInstruction(profile)}
-DOCUMENT & FILE ASSISTANT TASK:
-- You are analyzing the document titled "${filename}".
-- Summarize key points, answer questions, and extract critical facts, figures, and takeaways.
-- Provide structured headings and bullet points where helpful.`;
+  const systemInstruction = `${buildSystemInstruction(profile, undefined, { compact: true, mode: 'chat' })}
+DOCUMENT TASK: Analyze "${filename}", summarize key takeaways concisely, and answer accurately.`;
 
   const response = await fetchWithRetry('/api/gemini/analyze-document', {
     method: 'POST',

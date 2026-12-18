@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { FavoriteAnswer, Message, SmartVoiceState, UrfiMoodType, UserProfile } from '../types';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { MoodPresetChips } from './MoodPresetChips';
+import { getMoodDisplayLabel, MoodPresetId } from '../services/moodPresets';
 import { createSpeechRecognizer } from '../services/speechService';
 import { ttsEngine } from '../services/ttsEngine';
 import {
@@ -75,6 +77,7 @@ interface SmartChatViewProps {
   onToggleFavorite: (msg: Message) => void;
   onQuickPrompt: (prompt: string) => void;
   activeMood?: UrfiMoodType;
+  onSelectMoodPreset?: (presetId: MoodPresetId) => void;
 }
 
 const CHAT_BG_STYLES: Record<string, React.CSSProperties> = {
@@ -134,6 +137,7 @@ export const SmartChatView: React.FC<SmartChatViewProps> = ({
   onToggleFavorite,
   onQuickPrompt,
   activeMood,
+  onSelectMoodPreset,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -423,7 +427,7 @@ export const SmartChatView: React.FC<SmartChatViewProps> = ({
               <p className="text-[11px] text-[var(--urfi-text-muted)] truncate">
                 URFI AI · {profile.language === 'ur' ? 'Urdu' : profile.language === 'roman-ur' ? 'Roman Urdu' : profile.language === 'hi' ? 'Hindi' : profile.language === 'sd' ? 'Sindhi' : profile.language === 'ps' ? 'Pashto' : 'English'}
                 {activeMood && activeMood !== 'neutral'
-                  ? ` · ${activeMood === 'concerned' || activeMood === 'empathetic' ? 'Caring' : activeMood === 'happy' || activeMood === 'cheerful' ? 'Warm' : activeMood === 'analytical' || activeMood === 'focused' ? 'Focused' : activeMood}`
+                  ? ` · ${getMoodDisplayLabel(activeMood)}`
                   : ''}
               </p>
             </div>
@@ -906,6 +910,16 @@ export const SmartChatView: React.FC<SmartChatViewProps> = ({
             hidden
             onChange={handleDocumentPick}
           />
+
+          {onSelectMoodPreset && (
+            <MoodPresetChips
+              pinnedMood={profile.pinnedMood}
+              activeMood={activeMood || 'neutral'}
+              onSelectPreset={onSelectMoodPreset}
+              variant="themed"
+              testIdPrefix="chat-mood-chip"
+            />
+          )}
 
           <div className="flex items-end gap-1.5 rounded-2xl bg-[var(--urfi-input)] border border-[var(--urfi-border)] focus-within:border-[var(--urfi-accent)] p-1.5 shadow-sm">
             <button

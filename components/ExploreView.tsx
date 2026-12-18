@@ -16,25 +16,58 @@ import {
   Languages,
   Newspaper,
   PenLine,
+  Smartphone,
   StickyNote,
   Wand2,
 } from 'lucide-react';
-import { UserProfile } from '../types';
+import {
+  Alarm,
+  MobileActionLog,
+  PendingMobileAction,
+  PermissionConsentMap,
+  PermissionKey,
+  QuickContact,
+  Reminder,
+  UserProfile,
+} from '../types';
 import { generateAiImage } from '../services/geminiService';
 import { ImageUnderstandingView } from './ImageUnderstandingView';
 import { DocumentAssistantView } from './DocumentAssistantView';
 import { NewsView } from './NewsView';
 import { WeatherView } from './WeatherView';
+import { SmartControlDashboard } from './SmartControlDashboard';
+
+export type ExploreTool =
+  | 'hub'
+  | 'smart-control'
+  | 'image-gen'
+  | 'image-analyze'
+  | 'doc-assist'
+  | 'news'
+  | 'weather';
 
 interface ExploreViewProps {
   profile: UserProfile;
+  initialTool?: ExploreTool | null;
+  onClearInitialTool?: () => void;
   onStartPromptInChat: (prompt: string, enableSearch?: boolean) => void;
-  onOpenTasks: (tab: 'tasks' | 'alarms') => void;
+  onOpenTasks: (tab: 'tasks' | 'alarms' | 'reminders') => void;
   onOpenNotes: () => void;
   onOpenDrive: () => void;
+  contacts?: QuickContact[];
+  alarms?: Alarm[];
+  reminders?: Reminder[];
+  permissionConsents?: PermissionConsentMap;
+  actionLogs?: MobileActionLog[];
+  onUpdatePermissionConsent?: (key: PermissionKey, granted: boolean) => void;
+  onSaveQuickContact?: (contact: QuickContact) => void;
+  onLogAction?: (log: MobileActionLog) => void;
+  onRequestActionModal?: (action: PendingMobileAction) => void;
+  onScheduleAlarm?: (alarm: Alarm) => void;
+  onScheduleReminder?: (title: string, date: string, time: string) => void;
+  onSummarizeNotifications?: (prompt: string) => void;
+  onOpenSmartControl?: () => void;
 }
-
-type ExploreTool = 'hub' | 'image-gen' | 'image-analyze' | 'doc-assist' | 'news' | 'weather';
 
 const AI_ASSISTANTS = [
   {
@@ -89,17 +122,46 @@ const AI_ASSISTANTS = [
 
 export const ExploreView: React.FC<ExploreViewProps> = ({
   profile,
+  initialTool = null,
+  onClearInitialTool,
   onStartPromptInChat,
   onOpenTasks,
   onOpenNotes,
   onOpenDrive,
+  contacts = [],
+  alarms = [],
+  reminders = [],
+  permissionConsents = {
+    microphone: false,
+    contacts: false,
+    notifications_read: false,
+    notifications_post: false,
+    phone_calls: false,
+    app_launcher: false,
+  },
+  actionLogs = [],
+  onUpdatePermissionConsent = () => {},
+  onSaveQuickContact = () => {},
+  onLogAction = () => {},
+  onRequestActionModal = () => {},
+  onScheduleAlarm = () => {},
+  onScheduleReminder = () => {},
+  onSummarizeNotifications = () => {},
+  onOpenSmartControl,
 }) => {
-  const [activeTool, setActiveTool] = useState<ExploreTool>('hub');
+  const [activeTool, setActiveTool] = useState<ExploreTool>(initialTool || 'hub');
   const [imgPrompt, setImgPrompt] = useState('');
   const [aspectRatio, setAspectRatio] = useState('1:1');
   const [generatedImages, setGeneratedImages] = useState<Array<{ url: string; prompt: string }>>([]);
   const [imgLoading, setImgLoading] = useState(false);
   const [imgError, setImgError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (initialTool) {
+      setActiveTool(initialTool);
+      onClearInitialTool?.();
+    }
+  }, [initialTool, onClearInitialTool]);
 
   const handleGenerateImage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +181,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   if (activeTool !== 'hub') {
     const toolTitles: Record<Exclude<ExploreTool, 'hub'>, string> = {
+      'smart-control': 'Smart Device Control',
       'image-gen': 'AI Image Studio',
       'image-analyze': 'Image Understanding',
       'doc-assist': 'Document Analysis',
@@ -225,6 +288,23 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             </div>
           )}
 
+          {activeTool === 'smart-control' && (
+            <SmartControlDashboard
+              contacts={contacts}
+              alarms={alarms}
+              reminders={reminders}
+              permissionConsents={permissionConsents}
+              actionLogs={actionLogs}
+              onUpdatePermissionConsent={onUpdatePermissionConsent}
+              onSaveQuickContact={onSaveQuickContact}
+              onLogAction={onLogAction}
+              onRequestActionModal={onRequestActionModal}
+              onScheduleAlarm={onScheduleAlarm}
+              onScheduleReminder={onScheduleReminder}
+              onOpenTasksModal={onOpenTasks}
+              onSummarizeNotifications={onSummarizeNotifications}
+            />
+          )}
           {activeTool === 'image-analyze' && <ImageUnderstandingView profile={profile} />}
           {activeTool === 'doc-assist' && <DocumentAssistantView profile={profile} />}
           {activeTool === 'news' && <NewsView profile={profile} />}
@@ -242,9 +322,36 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             Explore AI
           </h1>
           <p className="text-xs sm:text-sm text-[var(--urfi-text-muted)]">
-            Specialized URFI AI assistants, image &amp; document analysis, aur daily productivity tools.
+            Smart Android device control, specialized AI assistants, aur productivity tools.
           </p>
         </div>
+
+        {/* Highlighted Smart Android Device Control Hub */}
+        <button
+          type="button"
+          onClick={() => {
+            if (onOpenSmartControl) onOpenSmartControl();
+            else setActiveTool('smart-control');
+          }}
+          className="w-full p-4 sm:p-5 rounded-3xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-accent)]/40 text-left flex items-center justify-between gap-4 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-[var(--urfi-accent-soft)] border border-[var(--urfi-accent)]/35 flex items-center justify-center shrink-0">
+              <Smartphone className="w-5 h-5 text-[var(--urfi-accent)]" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-semibold text-[var(--urfi-text)]">
+                Smart Android Device Control
+              </h2>
+              <p className="text-xs text-[var(--urfi-text-muted)] mt-0.5 truncate">
+                Apps, Calls, WhatsApp, Alarms, Privacy Notifications, Flashlight, Volume &amp; Google Maps
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1.5 rounded-xl bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)] text-xs font-semibold shrink-0">
+            Open
+          </span>
+        </button>
 
         <section className="space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--urfi-accent)]">
@@ -344,7 +451,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               className="p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left space-y-2 cursor-pointer"
             >
               <AlarmClock className="w-4 h-4 text-[var(--urfi-accent)]" />
-              <p className="text-xs sm:text-sm font-semibold text-[var(--urfi-text)]">Tasks &amp; Alarms</p>
+              <p className="text-xs sm:text-sm font-semibold text-[var(--urfi-text)]">Tasks, Alarms &amp; Reminders</p>
             </button>
 
             <button

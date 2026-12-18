@@ -1,4 +1,15 @@
-import { UserProfile, Note, Task, Reminder, Alarm, Conversation, FavoriteAnswer } from '../types';
+import {
+  UserProfile,
+  Note,
+  Task,
+  Reminder,
+  Alarm,
+  Conversation,
+  FavoriteAnswer,
+  PermissionConsentMap,
+  QuickContact,
+  MobileActionLog,
+} from '../types';
 import { clearMemories } from './memoryService';
 import { clearAppLockData } from './securityService';
 
@@ -13,6 +24,9 @@ const STORAGE_KEYS = {
   CACHED_MESSAGES: 'urfi_cached_messages',
   FAVORITES: 'urfi_favorite_answers',
   FEEDBACK: 'urfi_user_feedback',
+  PERMISSIONS: 'urfi_permission_consents_v1',
+  QUICK_CONTACTS: 'urfi_quick_contacts_v1',
+  MOBILE_ACTION_LOGS: 'urfi_mobile_action_logs_v1',
 };
 
 const FEMALE_VOICE_SET = new Set([
@@ -34,17 +48,19 @@ const FEMALE_VOICE_SET = new Set([
 ]);
 
 const PROFILE_MIGRATION_V2_KEY = 'urfi_navy_gold_profile_v2';
+const PROFILE_MIGRATION_V3_KEY = 'urfi_roman_female_voice_v3';
+const PROFILE_MIGRATION_V4_KEY = 'urfi_deep_black_emerald_profile_v4';
 
 export const DEFAULT_PROFILE: UserProfile = {
   name: 'Ilyas',
   nickname: 'Khan',
   avatarUrl: '/assets/aistudio/VEGA_1793907685236_2ab4c2ef.jpg',
-  language: 'ur',
+  language: 'roman-ur',
   voice: 'Kore',
-  theme: 'navy-gold',
+  theme: 'deep-black-emerald',
   appearanceMode: 'dark',
-  accentColor: '#D4AF37',
-  chatBackground: 'chatgpt-clean',
+  accentColor: '#10A37F',
+  chatBackground: 'obsidian',
   fontSize: 'medium',
   personality: 'Genuine, caring, respectful Pakistani female companion',
   customInstructions: '',
@@ -53,10 +69,11 @@ export const DEFAULT_PROFILE: UserProfile = {
   conversationStyle: 'warm',
   favoriteTopics: ['Technology', 'Pakistan', 'Daily Planning', 'Social Media'],
   speechRate: 1.0,
-  voicePitch: 1.05,
+  voicePitch: 1.06,
   autoSpeak: true,
   handsFreeContinuous: true,
   ttsEngineMode: 'auto',
+  liveTransportMode: 'duplex-auto',
   chatScriptMode: 'roman',
   promptRefinerMode: 'concise',
   agentMode: false,
@@ -69,7 +86,15 @@ export const DEFAULT_PROFILE: UserProfile = {
     reminders: true,
     assistant: true,
   },
+  soundEffectsEnabled: true,
   appLockEnabled: false,
+  wakeWordConfig: {
+    enabled: false,
+    phrase: 'Hey Urfi',
+    autoConnectLive: true,
+    playChime: true,
+    sensitivity: 'standard',
+  },
 };
 
 export function getStoredProfile(): UserProfile {
@@ -86,15 +111,38 @@ export function getStoredProfile(): UserProfile {
         ...DEFAULT_PROFILE.notificationPrefs!,
         ...(parsed?.notificationPrefs || {}),
       },
+      wakeWordConfig: {
+        ...DEFAULT_PROFILE.wakeWordConfig!,
+        ...(parsed?.wakeWordConfig || {}),
+      },
     };
 
     if (!localStorage.getItem(PROFILE_MIGRATION_V2_KEY)) {
       localStorage.setItem(PROFILE_MIGRATION_V2_KEY, '1');
-      if (merged.accentColor === '#10A37F') merged.accentColor = '#D4AF37';
-      if (merged.theme === 'dark' || (merged.theme as string) === 'chatgpt-pro') {
-        merged.theme = 'navy-gold';
+    }
+
+    if (!localStorage.getItem(PROFILE_MIGRATION_V3_KEY)) {
+      localStorage.setItem(PROFILE_MIGRATION_V3_KEY, '1');
+      if (!merged.language || merged.language === 'ur') {
+        merged.language = 'roman-ur';
       }
-      if (merged.language === 'roman-ur') merged.language = 'ur';
+      merged.chatScriptMode = 'roman';
+      merged.ttsEngineMode = 'auto';
+      merged.voice = FEMALE_VOICE_SET.has(merged.voice) ? merged.voice : 'Kore';
+      if (!merged.voicePitch || merged.voicePitch < 0.95) {
+        merged.voicePitch = 1.06;
+      }
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(merged));
+    }
+
+    if (!localStorage.getItem(PROFILE_MIGRATION_V4_KEY)) {
+      localStorage.setItem(PROFILE_MIGRATION_V4_KEY, '1');
+      merged.theme = 'deep-black-emerald';
+      merged.accentColor = '#10A37F';
+      merged.chatBackground = 'obsidian';
+      if (!merged.wakeWordConfig) {
+        merged.wakeWordConfig = { ...DEFAULT_PROFILE.wakeWordConfig! };
+      }
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(merged));
     }
 
@@ -380,6 +428,89 @@ export function saveStoredFeedback(entry: Omit<FeedbackEntry, 'id' | 'createdAt'
   return next;
 }
 
+export const DEFAULT_PERMISSION_CONSENTS: PermissionConsentMap = {
+  microphone: false,
+  contacts: false,
+  notifications_read: false,
+  notifications_post: false,
+  phone_calls: false,
+  app_launcher: false,
+};
+
+export function getStoredPermissionConsents(): PermissionConsentMap {
+  if (typeof window === 'undefined') return { ...DEFAULT_PERMISSION_CONSENTS };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PERMISSIONS);
+    if (!raw) return { ...DEFAULT_PERMISSION_CONSENTS };
+    return { ...DEFAULT_PERMISSION_CONSENTS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_PERMISSION_CONSENTS };
+  }
+}
+
+export function saveStoredPermissionConsents(consents: PermissionConsentMap): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.PERMISSIONS, JSON.stringify(consents));
+  } catch {}
+}
+
+export function getStoredQuickContacts(): QuickContact[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.QUICK_CONTACTS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredQuickContacts(contacts: QuickContact[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.QUICK_CONTACTS, JSON.stringify(contacts));
+  } catch {}
+}
+
+export function getStoredMobileActionLogs(): MobileActionLog[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.MOBILE_ACTION_LOGS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredMobileActionLog(entry: MobileActionLog): MobileActionLog[] {
+  const existing = getStoredMobileActionLogs();
+  const next = [entry, ...existing].slice(0, 40);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MOBILE_ACTION_LOGS, JSON.stringify(next));
+    } catch {}
+  }
+  return next;
+}
+
+export function updateStoredMobileActionLog(
+  id: string,
+  patch: Partial<MobileActionLog>
+): MobileActionLog[] {
+  const existing = getStoredMobileActionLogs();
+  const next = existing.map((item) => (item.id === id ? { ...item, ...patch } : item));
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MOBILE_ACTION_LOGS, JSON.stringify(next));
+    } catch {}
+  }
+  return next;
+}
+
 export function clearAllUserData(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -393,6 +524,9 @@ export function clearAllUserData(): void {
     localStorage.removeItem(STORAGE_KEYS.CACHED_MESSAGES);
     localStorage.removeItem(STORAGE_KEYS.FAVORITES);
     localStorage.removeItem(STORAGE_KEYS.FEEDBACK);
+    localStorage.removeItem(STORAGE_KEYS.PERMISSIONS);
+    localStorage.removeItem(STORAGE_KEYS.QUICK_CONTACTS);
+    localStorage.removeItem(STORAGE_KEYS.MOBILE_ACTION_LOGS);
     localStorage.removeItem('urfi_theme');
     localStorage.removeItem('urfi_userName');
     localStorage.removeItem('urfi_preference');

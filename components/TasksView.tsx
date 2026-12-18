@@ -24,8 +24,10 @@ import {
   RotateCcw,
   Clock
 } from 'lucide-react';
-import { Task, TaskCategory, UserProfile, Alarm } from '../types';
+import { Task, TaskCategory, UserProfile, Alarm, Reminder } from '../types';
 import { generateBackupJson, generateBackupPlainText, downloadFile } from '../services/backupService';
+import { DEFAULT_PROFILE } from '../services/storage';
+import { RemindersView } from './RemindersView';
 import {
   createAlarmFromTime,
   createAlarmFromRelativeMinutes,
@@ -44,7 +46,9 @@ interface TasksViewProps {
   onTasksChange: (tasks: Task[]) => void;
   alarms?: Alarm[];
   onAlarmsChange?: (alarms: Alarm[]) => void;
-  initialTab?: 'tasks' | 'alarms';
+  reminders?: Reminder[];
+  onRemindersChange?: (reminders: Reminder[]) => void;
+  initialTab?: 'tasks' | 'alarms' | 'reminders';
   onClose?: () => void;
 }
 
@@ -100,10 +104,12 @@ export const TasksView: React.FC<TasksViewProps> = ({
   onTasksChange,
   alarms = [],
   onAlarmsChange,
+  reminders = [],
+  onRemindersChange,
   initialTab = 'tasks',
   onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<'tasks' | 'alarms'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'tasks' | 'alarms' | 'reminders'>(initialTab);
   const [newTitle, setNewTitle] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<TaskCategory>('Work');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high'>('medium');
@@ -342,6 +348,24 @@ export const TasksView: React.FC<TasksViewProps> = ({
             <span>{isUrdu ? 'الارمز' : 'Alarms'}</span>
             <span className="opacity-75 tabular-nums">({upcomingAlarmsCount})</span>
           </button>
+
+          {onRemindersChange && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'reminders'}
+              onClick={() => setActiveTab('reminders')}
+              className={`px-4 py-2 rounded-lg text-xs font-mono transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'reminders'
+                  ? 'bg-[var(--theme-primary)] text-slate-950 font-bold shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              <span>{isUrdu ? 'یاد دہانیاں' : 'Reminders'}</span>
+              <span className="opacity-75 tabular-nums">({reminders.filter((r) => !r.completed).length})</span>
+            </button>
+          )}
         </div>
 
         {activeTab === 'alarms' && (
@@ -356,7 +380,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
         )}
       </div>
 
-      {activeTab === 'alarms' ? (
+      {activeTab === 'reminders' && onRemindersChange ? (
+        <RemindersView
+          profile={profile || DEFAULT_PROFILE}
+          reminders={reminders}
+          onRemindersChange={onRemindersChange}
+        />
+      ) : activeTab === 'alarms' ? (
         <div className="space-y-5">
           {/* Notification Permission Banner */}
           {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (

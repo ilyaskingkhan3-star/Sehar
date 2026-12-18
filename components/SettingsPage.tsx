@@ -27,13 +27,19 @@ import {
   ChatFontSize,
   ChatScriptMode,
   ConversationStyle,
+  LiveTransportMode,
+  MobileActionLog,
   Note,
+  PermissionConsentMap,
+  PermissionKey,
+  QuickContact,
   ResponseLength,
   Task,
   UserLanguage,
   UserProfile,
+  WakeWordConfig,
 } from '../types';
-import { PORTRAIT_THEME_PHOTOS } from '../services/theme';
+import { DEFAULT_THEME, PORTRAIT_THEME_PHOTOS, THEMES, ThemeId } from '../services/theme';
 import {
   MemoryItem,
   clearMemories,
@@ -51,14 +57,18 @@ import {
 import { requestAlarmNotificationPermission } from '../services/alarmService';
 import { BackupRestoreSection } from './BackupRestoreSection';
 import { GoogleDriveSettingsSection } from './GoogleDriveSettingsSection';
+import { PermissionsSettingsSection } from './PermissionsSettingsSection';
 import { VoiceSelectionSection } from './VoiceSelectionSection';
 import { ttsEngine } from '../services/ttsEngine';
+import { sfxEngine } from '../services/soundEffectsService';
 import { FeedbackEntry, getStoredFeedback, saveStoredFeedback } from '../services/storage';
 
-export type SettingsSectionTarget = 'profile' | 'appearance' | 'help' | 'about';
+export type SettingsSectionTarget = 'profile' | 'appearance' | 'permissions' | 'help' | 'about';
 
 interface SettingsPageProps {
   profile: UserProfile;
+  currentTheme: ThemeId;
+  onSelectTheme: (theme: ThemeId) => void;
   portraitSelection: string;
   conversationsCount: number;
   initialSection?: SettingsSectionTarget | null;
@@ -72,22 +82,40 @@ interface SettingsPageProps {
   tasks: Task[];
   onRestoreData: (notes: Note[], tasks: Task[], mode: 'merge' | 'replace') => void;
   onOpenDriveModal: () => void;
+  permissionConsents: PermissionConsentMap;
+  onUpdatePermissionConsent: (key: PermissionKey, granted: boolean) => void;
+  quickContacts: QuickContact[];
+  onSaveQuickContact: (contact: QuickContact) => void;
+  onDeleteQuickContact: (id: string) => void;
+  actionLogs: MobileActionLog[];
+  onUpdateActionLog?: (id: string, patch: Partial<MobileActionLog>) => void;
+  wakeWordStatus: string;
+  onChangeWakeWordConfig: (next: WakeWordConfig) => void;
 }
 
 const ACCENT_SWATCHES = [
-  { label: 'Royal Gold', hex: '#D4AF37' },
-  { label: 'Champagne Gold', hex: '#E5C158' },
-  { label: 'Royal Sky', hex: '#38BDF8' },
   { label: 'Emerald', hex: '#10A37F' },
+  { label: 'Royal Gold', hex: '#D4AF37' },
+  { label: 'Royal Sky', hex: '#38BDF8' },
+  { label: 'Cyan Pulse', hex: '#06B6D4' },
   { label: 'Warm Amber', hex: '#F59E0B' },
   { label: 'Soft Rose', hex: '#F43F5E' },
 ];
 
+const FEATURED_THEMES: ThemeId[] = [
+  'deep-black-emerald',
+  'navy-gold',
+  'dynamic-mood',
+  'ilyas-cyber',
+  'neural-aurora',
+  'light',
+];
+
 const CHAT_BACKGROUNDS: Array<{ id: ChatBackgroundStyle; label: string; preview: string }> = [
-  { id: 'chatgpt-clean', label: 'Royal Navy Clean', preview: '#0B132B' },
+  { id: 'obsidian', label: 'Pure Deep Black', preview: '#050507' },
+  { id: 'chatgpt-clean', label: 'Minimal Dark', preview: '#0B0D12' },
   { id: 'slate-minimal', label: 'Midnight Sapphire', preview: '#070E20' },
   { id: 'gold-glow', label: 'Royal Gold Aura', preview: 'radial-gradient(circle at top, rgba(212, 175, 55, 0.35), #0B132B)' },
-  { id: 'portrait-tint', label: 'Navy Silk Tint', preview: 'linear-gradient(180deg, #131E3A, #0B132B)' },
 ];
 
 const LANGUAGE_OPTIONS: Array<{ id: UserLanguage; label: string; native: string }> = [
@@ -101,6 +129,8 @@ const LANGUAGE_OPTIONS: Array<{ id: UserLanguage; label: string; native: string 
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   profile,
+  currentTheme,
+  onSelectTheme,
   portraitSelection,
   conversationsCount,
   initialSection,
@@ -114,6 +144,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   tasks,
   onRestoreData,
   onOpenDriveModal,
+  permissionConsents,
+  onUpdatePermissionConsent,
+  quickContacts,
+  onSaveQuickContact,
+  onDeleteQuickContact,
+  actionLogs,
+  onUpdateActionLog,
+  wakeWordStatus,
+  onChangeWakeWordConfig,
 }) => {
   const [memories, setMemories] = useState<MemoryItem[]>(() => getMemories());
   const [memoryOn, setMemoryOn] = useState<boolean>(() => profile.memoryEnabled ?? isMemoryEnabled());
@@ -154,6 +193,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const avatarFileRef = useRef<HTMLInputElement>(null);
   const profileSectionRef = useRef<HTMLElement>(null);
   const appearanceSectionRef = useRef<HTMLElement>(null);
+  const permissionsSectionRef = useRef<HTMLElement>(null);
   const privacySectionRef = useRef<HTMLElement>(null);
   const helpSectionRef = useRef<HTMLElement>(null);
   const aboutSectionRef = useRef<HTMLElement>(null);
@@ -163,6 +203,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     const refMap: Record<SettingsSectionTarget, React.RefObject<HTMLElement | null>> = {
       profile: profileSectionRef,
       appearance: appearanceSectionRef,
+      permissions: permissionsSectionRef,
       help: helpSectionRef,
       about: aboutSectionRef,
     };
@@ -422,6 +463,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => permissionsSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] text-xs font-medium text-[var(--urfi-text)] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--urfi-accent)]" />
+                <span>Permissions &amp; Bridge</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => privacySectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
                 className="min-h-[40px] px-3.5 rounded-xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] text-xs font-medium text-[var(--urfi-text)] inline-flex items-center gap-1.5 cursor-pointer"
               >
@@ -554,13 +603,58 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <div className="space-y-2">
             <label className="text-xs font-medium text-[var(--urfi-text-muted)] block">
-              Theme Mode (Navy Blue, White &amp; Gold)
+              Theme Preset
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {FEATURED_THEMES.map((tid) => {
+                const cfg = THEMES[tid] || THEMES[DEFAULT_THEME];
+                const active = currentTheme === tid;
+                return (
+                  <button
+                    key={tid}
+                    type="button"
+                    onClick={() => {
+                      onSelectTheme(tid);
+                      patchProfile(
+                        {
+                          theme: tid,
+                          accentColor: cfg.primaryColor,
+                          appearanceMode: cfg.isLight ? 'light' : 'dark',
+                        },
+                        `Theme "${cfg.name}" apply ho gaya.`
+                      );
+                    }}
+                    className={`p-3 rounded-2xl border text-left space-y-1.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[var(--urfi-accent)] bg-[var(--urfi-accent-soft)] text-[var(--urfi-text)]'
+                        : 'border-[var(--urfi-border)] bg-[var(--urfi-surface)] text-[var(--urfi-text-muted)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--urfi-text)] truncate">
+                        {cfg.name}
+                      </span>
+                      <span
+                        className="w-3 h-3 rounded-full shrink-0 border border-white/25"
+                        style={{ backgroundColor: cfg.primaryColor }}
+                      />
+                    </div>
+                    <p className="text-[10px] opacity-80 truncate">{cfg.badge}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-[var(--urfi-text-muted)] block">
+              Appearance Mode
             </label>
             <div className="grid grid-cols-3 gap-2.5">
               {(
                 [
-                  { id: 'dark', label: 'Royal Navy Dark' },
-                  { id: 'light', label: 'Crisp White Light' },
+                  { id: 'dark', label: 'Deep Dark' },
+                  { id: 'light', label: 'Crisp Light' },
                   { id: 'system', label: 'System Auto' },
                 ] as Array<{ id: AppearanceMode; label: string }>
               ).map((m) => {
@@ -589,7 +683,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </label>
             <div className="flex flex-wrap items-center gap-2">
               {ACCENT_SWATCHES.map((swatch) => {
-                const active = (profile.accentColor || '#D4AF37').toLowerCase() === swatch.hex.toLowerCase();
+                const active = (profile.accentColor || '#10A37F').toLowerCase() === swatch.hex.toLowerCase();
                 return (
                   <button
                     key={swatch.hex}
@@ -617,7 +711,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <label className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[var(--urfi-border)] bg-[var(--urfi-surface)] text-xs text-[var(--urfi-text)] cursor-pointer">
                 <input
                   type="color"
-                  value={profile.accentColor || '#D4AF37'}
+                  value={profile.accentColor || '#10A37F'}
                   onChange={(e) => patchProfile({ accentColor: e.target.value })}
                   className="w-5 h-5 rounded cursor-pointer bg-transparent border-0"
                 />
@@ -632,7 +726,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {CHAT_BACKGROUNDS.map((bg) => {
-                const active = (profile.chatBackground || 'chatgpt-clean') === bg.id;
+                const active = (profile.chatBackground || 'obsidian') === bg.id;
                 return (
                   <button
                     key={bg.id}
@@ -744,8 +838,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             })}
           </div>
 
-          {/* Speech Speed + Auto-Speak + Continuous Call */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[var(--urfi-border-subtle)]">
+          {/* Speech Speed + Auto-Speak + Continuous Call + Sci-Fi SFX */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[var(--urfi-border-subtle)]">
             <div className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] space-y-2">
               <label className="block text-xs font-medium text-[var(--urfi-text-muted)]">
                 Speech Speed: {(profile.speechRate || 1.0).toFixed(1)}x
@@ -775,6 +869,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
               <button
                 type="button"
+                aria-pressed={Boolean(profile.autoSpeak)}
                 onClick={() => patchProfile({ autoSpeak: !(profile.autoSpeak ?? false) })}
                 className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
                   profile.autoSpeak ? 'bg-[var(--urfi-accent)]' : 'bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)]'
@@ -796,6 +891,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
               <button
                 type="button"
+                aria-pressed={profile.handsFreeContinuous ?? true}
                 onClick={() =>
                   patchProfile({ handsFreeContinuous: !(profile.handsFreeContinuous ?? true) })
                 }
@@ -812,6 +908,94 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   }`}
                 />
               </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)]">
+              <div>
+                <p className="text-xs font-medium text-[var(--urfi-text)]">Sci-Fi Sound Effects</p>
+                <p className="text-[11px] text-[var(--urfi-text-muted)]">Button tap aur Live Voice start/stop tones</p>
+              </div>
+              <button
+                type="button"
+                data-sfx="none"
+                aria-pressed={profile.soundEffectsEnabled ?? true}
+                onClick={() => {
+                  const next = !(profile.soundEffectsEnabled ?? true);
+                  if (next) {
+                    sfxEngine.setEnabled(true);
+                    sfxEngine.playToggleTap(true);
+                  } else {
+                    sfxEngine.playToggleTap(false);
+                    sfxEngine.setEnabled(false);
+                  }
+                  patchProfile({ soundEffectsEnabled: next });
+                }}
+                className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+                  profile.soundEffectsEnabled ?? true
+                    ? 'bg-[var(--urfi-accent)]'
+                    : 'bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)]'
+                }`}
+                aria-label="Toggle Sci-Fi Sound Effects"
+              >
+                <span
+                  className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
+                    profile.soundEffectsEnabled ?? true ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* Live Voice Audio Transport Mode */}
+          <div className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-medium text-[var(--urfi-text)]">Live Voice Audio Mode</p>
+                <p className="text-[11px] text-[var(--urfi-text-muted)]">
+                  Real-time duplex streaming for instant replies, ya turn-based HD TTS
+                </p>
+              </div>
+              <span className="text-[11px] font-medium text-[var(--urfi-accent)] shrink-0">
+                {(profile.liveTransportMode || 'duplex-auto') === 'duplex-auto' ? 'Duplex Live' : 'HD Turn'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(
+                [
+                  {
+                    id: 'duplex-auto' as LiveTransportMode,
+                    label: 'Real-Time Duplex (Recommended)',
+                    sub: 'Instant two-way audio + auto fallback',
+                  },
+                  {
+                    id: 'hd-turn' as LiveTransportMode,
+                    label: 'HD Turn-Based Studio',
+                    sub: 'Speech capture + mastered Gemini TTS',
+                  },
+                ]
+              ).map((opt) => {
+                const active = (profile.liveTransportMode || 'duplex-auto') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      patchProfile(
+                        { liveTransportMode: opt.id },
+                        `Live Voice mode "${opt.label}" active ho gaya.`
+                      )
+                    }
+                    className={`min-h-[48px] p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--urfi-accent-soft)] border-[var(--urfi-accent)] text-[var(--urfi-text)]'
+                        : 'bg-[var(--urfi-card)] border-[var(--urfi-border)] text-[var(--urfi-text-muted)]'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[var(--urfi-text)]">{opt.label}</p>
+                    <p className="text-[11px] opacity-80 mt-0.5">{opt.sub}</p>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1190,7 +1374,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </section>
 
         {/* ================================================================= */}
-        {/* 7. PRIVACY & SECURITY                                             */}
+        {/* 7. PERMISSIONS, WAKE-WORD & CONNECTED SERVICES                    */}
+        {/* ================================================================= */}
+        <section ref={permissionsSectionRef}>
+          <PermissionsSettingsSection
+            permissionConsents={permissionConsents}
+            onUpdatePermissionConsent={onUpdatePermissionConsent}
+            quickContacts={quickContacts}
+            onSaveQuickContact={onSaveQuickContact}
+            onDeleteQuickContact={onDeleteQuickContact}
+            actionLogs={actionLogs}
+            onUpdateActionLog={onUpdateActionLog}
+            wakeWordConfig={
+              profile.wakeWordConfig || {
+                enabled: false,
+                phrase: 'Hey Urfi',
+                autoConnectLive: true,
+                playChime: true,
+                sensitivity: 'standard',
+              }
+            }
+            wakeWordStatus={wakeWordStatus}
+            onChangeWakeWordConfig={onChangeWakeWordConfig}
+            language={profile.language}
+            onOpenDriveModal={onOpenDriveModal}
+          />
+        </section>
+
+        {/* ================================================================= */}
+        {/* 8. PRIVACY & SECURITY                                             */}
         {/* ================================================================= */}
         <section
           ref={privacySectionRef}
@@ -1469,11 +1681,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <h2 className="text-base font-semibold text-[var(--urfi-text)]">About URFI</h2>
             </div>
             <span className="px-2.5 py-1 rounded-lg bg-[var(--urfi-surface)] border border-[var(--urfi-border)] text-[11px] font-mono text-[var(--urfi-text-muted)]">
-              Version v3.0.0
+              Version v4.0.0
             </span>
           </div>
           <p className="text-xs sm:text-sm text-[var(--urfi-text-muted)] leading-relaxed">
-            URFI AI aapki intelligent Pakistani female personal companion hai jo Ilyas ke liye Royal Navy, White &amp; Gold interface ke saath tayyar ki gayi hai — natural Urdu voice calls, animated lip-sync avatar, smart memory controls, document &amp; image analysis, aur mazboot privacy features ke saath.
+            URFI AI aapki intelligent Pakistani female personal companion hai jo Ilyas ke liye Pure Deep Black &amp; Emerald glassmorphic interface ke saath tayyar ki gayi hai — natural Urdu female voice calls, opt-in "Hey Urfi" wake-word, WhatsApp/Call/App confirmation gates, Capacitor Android APK bridge, smart memory controls, aur mazboot privacy ke saath.
           </p>
         </section>
       </div>

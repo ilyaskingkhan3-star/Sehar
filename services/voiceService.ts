@@ -265,7 +265,7 @@ export async function fetchGeminiLiveVoices(_apiKey?: string): Promise<{
  */
 export function playVoiceAudition(
   voice: GeminiVoice,
-  language: 'ur' | 'roman-ur' | 'en' = 'ur',
+  language: 'ur' | 'roman-ur' | 'en' = 'roman-ur',
   pitch?: number
 ): void {
   stopSpeaking();

@@ -3,22 +3,34 @@ import {
   Alarm,
   Conversation,
   FavoriteAnswer,
+  LiveActiveTransport,
+  LiveTransportMode,
   Message,
+  MobileActionLog,
+  MobileActionType,
   Note,
+  PendingMobileAction,
+  PermissionConsentMap,
+  PermissionKey,
   PrimaryTab,
+  QuickContact,
+  Reminder,
   SmartVoiceState,
   Task,
   UrfiMoodType,
   UserProfile,
+  WakeWordConfig,
 } from './types';
 import {
   analyzeDocument,
   buildSystemInstruction,
   generateGeminiContent,
   streamGeminiContent,
+  trimConversationHistory,
 } from './services/geminiService';
 import Logo from './components/Logo';
 import {
+  DEFAULT_THEME,
   PORTRAIT_THEME_PHOTOS,
   THEMES,
   ThemeId,
@@ -37,27 +49,40 @@ import { GoogleDriveModal } from './components/GoogleDriveModal';
 import { SmartChatView, SmartChatAttachment } from './components/SmartChatView';
 import { HistoryView, HistoryFilterTab } from './components/HistoryView';
 import { LiveListenView, LiveConversationTurn } from './components/LiveListenView';
-import { ExploreView } from './components/ExploreView';
+import { ExploreView, ExploreTool } from './components/ExploreView';
+import { SmartControlDashboard } from './components/SmartControlDashboard';
+import { HomeView } from './components/HomeView';
+import { MobileActionModal } from './components/MobileActionModal';
 import { SettingsPage, SettingsSectionTarget } from './components/SettingsPage';
 import { AppLockScreen } from './components/AppLockScreen';
 import {
   clearAllUserData,
   clearStoredConversations,
+  DEFAULT_PERMISSION_CONSENTS,
   DEFAULT_PROFILE,
   getActiveConversationId,
   getStoredAlarms,
   getStoredConversations,
   getStoredFavorites,
+  getStoredMobileActionLogs,
   getStoredNotes,
+  getStoredPermissionConsents,
   getStoredProfile,
+  getStoredQuickContacts,
+  getStoredReminders,
   getStoredTasks,
   saveStoredAlarms,
   saveStoredConversations,
   saveStoredFavorites,
+  saveStoredMobileActionLog,
   saveStoredNotes,
+  saveStoredPermissionConsents,
   saveStoredProfile,
+  saveStoredQuickContacts,
+  saveStoredReminders,
   saveStoredTasks,
   setActiveConversationId,
+  updateStoredMobileActionLog,
 } from './services/storage';
 import { mergeNotes, mergeTasks } from './services/backupService';
 import {
@@ -66,44 +91,78 @@ import {
   withPermanentFemalePersona,
 } from './services/femalePersona';
 import { analyzeUrduSentiment } from './services/sentimentService';
+import { MOOD_PRESET_OPTIONS, MoodPresetId, getMoodPresetOption, resolveActivePresetId } from './services/moodPresets';
 import {
   createAlarmFromDate,
   createAlarmFromRelativeMinutes,
+  createAlarmFromTime,
   formatAlarmDateLabel,
   formatAlarmTime12h,
   parseAlarmCommand,
+  parseReminderCommand,
+  playAlarmChimeOnce,
   requestAlarmNotificationPermission,
   startAlarmLoop,
+  toLocalDateString,
+  toTime24String,
   triggerAlarmBrowserNotification,
+  triggerReminderBrowserNotification,
 } from './services/alarmService';
 import { isAppLockEnabled } from './services/securityService';
 import { subscribeSilentCloudSync, syncCloudWorkspace } from './services/cloudSyncService';
-import { VoiceListeningSystem, VoiceCaptureEngine } from './services/voiceListeningSystem';
+import { VoiceListeningSystem, VoiceCaptureEngine, LiveToolActivity } from './services/voiceListeningSystem';
 import { ttsEngine } from './services/ttsEngine';
+import { sfxEngine } from './services/soundEffectsService';
+import {
+  buildWhatsAppPromptCopy,
+  lookupContactsWithAndroidFallback,
+  parseMobileAssistantIntent,
+  parseWhatsAppConfirmationReply,
+} from './services/mobileAssistantService';
+import {
+  checkWhatsAppDeliveryStatus,
+  executeOpenDeviceSetting,
+  executeWhatsAppSend,
+  isNativeAndroidApk,
+  launchAppByQuery,
+  NativeVoiceAudioStatus,
+  openGoogleMapsNavigation,
+  sanitizePhoneForDialer,
+  scheduleNativeAndroidAlarm,
+  setDeviceFlashlight,
+  setDeviceVolume,
+} from './services/androidBridgeService';
+import {
+  requestMicrophonePermission,
+  requestPermissionByKey,
+  setPermissionConsent,
+} from './services/permissionService';
+import {
+  DEFAULT_WAKE_WORD_CONFIG,
+  WakeWordManager,
+  WakeWordStatus,
+} from './services/wakeWordService';
 import {
   AlarmClock,
   AudioLines,
   Bell,
   Bookmark,
-  BookOpen,
   CheckSquare,
   Compass,
-  Cpu,
   FileText,
   HelpCircle,
   History,
   Home,
   Info,
-  Languages,
   Menu,
   MessageSquare,
   MessageSquarePlus,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
-  PenLine,
   Settings,
-  Sparkles,
+  ShieldCheck,
+  Smartphone,
   Star,
   User,
   X,
@@ -114,12 +173,14 @@ type AppRoute = PrimaryTab | 'live-listen';
 const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile>(() => getStoredProfile());
   const [activeRoute, setActiveRoute] = useState<AppRoute>('home');
+  const preLiveRouteRef = useRef<PrimaryTab>('home');
   const [isLocked, setIsLocked] = useState<boolean>(() => isAppLockEnabled());
 
   // Navigation Drawer / Desktop Sidebar State
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [historyInitialTab, setHistoryInitialTab] = useState<HistoryFilterTab>('all');
+  const [exploreInitialTool, setExploreInitialTool] = useState<ExploreTool | null>(null);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionTarget | null>(null);
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
 
@@ -147,14 +208,17 @@ const App: React.FC = () => {
   const [apiError, setApiError] = useState<string | null>(null);
   const [useSearch, setUseSearch] = useState(false);
   const [isThinkingMode, setIsThinkingMode] = useState(false);
-  const [activeMood, setActiveMood] = useState<UrfiMoodType>('neutral');
-  const activeMoodRef = useRef<UrfiMoodType>('neutral');
+  const [activeMood, setActiveMood] = useState<UrfiMoodType>(() => profile.pinnedMood || 'neutral');
+  const activeMoodRef = useRef<UrfiMoodType>(profile.pinnedMood || 'neutral');
+  const pinnedMoodRef = useRef<UrfiMoodType | null>(profile.pinnedMood ?? null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const streamingTextRef = useRef<string>('');
 
   // Live Listen State
   const [voiceState, setVoiceState] = useState<SmartVoiceState>('IDLE');
   const [voiceCaptureEngine, setVoiceCaptureEngine] = useState<VoiceCaptureEngine>('speech-recognition');
+  const [liveTransport, setLiveTransport] = useState<LiveActiveTransport>('duplex-live');
+  const [audioRouteStatus, setAudioRouteStatus] = useState<NativeVoiceAudioStatus | null>(null);
   const [voiceAudioLevel, setVoiceAudioLevel] = useState<number>(0);
   const [voiceTranscript, setVoiceTranscript] = useState<string>('');
   const [voiceReply, setVoiceReply] = useState<string>('');
@@ -162,6 +226,11 @@ const App: React.FC = () => {
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [speakerMuted, setSpeakerMuted] = useState<boolean>(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [liveToolActivity, setLiveToolActivity] = useState<LiveToolActivity | null>(null);
+  const [liveCameraCommand, setLiveCameraCommand] = useState<{
+    action: 'on' | 'off' | 'flip';
+    seq: number;
+  } | null>(null);
 
   // Tasks, Alarms, Notes, Drive
   const [tasks, setTasks] = useState<Task[]>(() => {
@@ -172,7 +241,7 @@ const App: React.FC = () => {
     }
   });
   const [isTasksOpen, setIsTasksOpen] = useState(false);
-  const [tasksInitialTab, setTasksInitialTab] = useState<'tasks' | 'alarms'>('tasks');
+  const [tasksInitialTab, setTasksInitialTab] = useState<'tasks' | 'alarms' | 'reminders'>('tasks');
 
   const [alarms, setAlarms] = useState<Alarm[]>(() => {
     try {
@@ -182,6 +251,14 @@ const App: React.FC = () => {
     }
   });
   const alarmsRef = useRef<Alarm[]>(alarms);
+  const [reminders, setReminders] = useState<Reminder[]>(() => {
+    try {
+      return getStoredReminders();
+    } catch {
+      return [];
+    }
+  });
+  const remindersRef = useRef<Reminder[]>(reminders);
   const [ringingAlarm, setRingingAlarm] = useState<Alarm | null>(null);
   const stopAlarmAudioRef = useRef<(() => void) | null>(null);
   const [alarmToast, setAlarmToast] = useState<{ message: string; timeLabel: string } | null>(null);
@@ -196,6 +273,51 @@ const App: React.FC = () => {
   });
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isDriveOpen, setIsDriveOpen] = useState(false);
+
+  // Mobile Assistant, Permissions, Contacts & Opt-In Wake Word State
+  const [permissionConsents, setPermissionConsents] = useState<PermissionConsentMap>(() =>
+    getStoredPermissionConsents()
+  );
+  const [quickContacts, setQuickContacts] = useState<QuickContact[]>(() =>
+    getStoredQuickContacts()
+  );
+  const [actionLogs, setActionLogs] = useState<MobileActionLog[]>(() =>
+    getStoredMobileActionLogs()
+  );
+  const [pendingMobileAction, setPendingMobileAction] = useState<PendingMobileAction | null>(null);
+  const [wakeWordStatus, setWakeWordStatus] = useState<WakeWordStatus>('idle');
+
+  const quickContactsRef = useRef<QuickContact[]>(quickContacts);
+  const voiceStateRef = useRef<SmartVoiceState>(voiceState);
+  const isGeneratingRef = useRef<boolean>(isGenerating);
+  const pendingMobileActionRef = useRef<PendingMobileAction | null>(pendingMobileAction);
+  const profileLanguageRef = useRef(profile.language);
+  const permissionConsentsRef = useRef<PermissionConsentMap>(permissionConsents);
+  const wakeWordManagerRef = useRef<WakeWordManager | null>(null);
+
+  useEffect(() => {
+    quickContactsRef.current = quickContacts;
+  }, [quickContacts]);
+
+  useEffect(() => {
+    voiceStateRef.current = voiceState;
+  }, [voiceState]);
+
+  useEffect(() => {
+    isGeneratingRef.current = isGenerating;
+  }, [isGenerating]);
+
+  useEffect(() => {
+    pendingMobileActionRef.current = pendingMobileAction;
+  }, [pendingMobileAction]);
+
+  useEffect(() => {
+    profileLanguageRef.current = profile.language;
+  }, [profile.language]);
+
+  useEffect(() => {
+    permissionConsentsRef.current = permissionConsents;
+  }, [permissionConsents]);
 
   // Sync theme & appearance live + watch system color-scheme changes
   useEffect(() => {
@@ -215,6 +337,45 @@ const App: React.FC = () => {
       return () => mql.removeEventListener('change', syncAppearance);
     }
   }, [currentTheme, profile.appearanceMode, profile.accentColor, profile.fontSize]);
+
+  // Sync Sci-Fi UI Sound Effects & Female TTS settings with profile
+  useEffect(() => {
+    sfxEngine.setEnabled(profile.soundEffectsEnabled ?? true);
+  }, [profile.soundEffectsEnabled]);
+
+  useEffect(() => {
+    ttsEngine.setVoice(normalizeFemaleVoiceName(profile.voice || 'Kore'));
+    ttsEngine.setSpeechRate(profile.speechRate || 1.0);
+    ttsEngine.setVoicePitch(profile.voicePitch || 1.06);
+    ttsEngine.setEngineMode(profile.ttsEngineMode || 'auto');
+  }, [profile.voice, profile.speechRate, profile.voicePitch, profile.ttsEngineMode]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleGlobalButtonTap = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const btn = target?.closest('button, [role="button"]') as HTMLElement | null;
+      if (!btn) return;
+      if ((btn as HTMLButtonElement).disabled || btn.getAttribute('aria-disabled') === 'true') {
+        return;
+      }
+      const sfxMode = btn.getAttribute('data-sfx');
+      if (sfxMode === 'voice-start' || sfxMode === 'voice-stop' || sfxMode === 'none') {
+        return;
+      }
+      if (btn.hasAttribute('aria-pressed')) {
+        const nextPressed = btn.getAttribute('aria-pressed') !== 'true';
+        sfxEngine.playToggleTap(nextPressed);
+      } else {
+        sfxEngine.playButtonTap();
+      }
+    };
+
+    document.addEventListener('click', handleGlobalButtonTap, true);
+    return () => {
+      document.removeEventListener('click', handleGlobalButtonTap, true);
+    };
+  }, []);
 
   // Auto-save conversations & favorites
   useEffect(() => {
@@ -274,10 +435,35 @@ const App: React.FC = () => {
   const handleUpdateProfile = useCallback((next: UserProfile) => {
     setProfile(next);
     saveStoredProfile(next);
+    pinnedMoodRef.current = next.pinnedMood ?? null;
     try {
       localStorage.setItem('urfi_userName', next.name || 'Ilyas');
     } catch {}
   }, []);
+
+  const handleSelectMoodPreset = useCallback(
+    (presetId: MoodPresetId) => {
+      const currentPinned = resolveActivePresetId(profile.pinnedMood);
+      if (presetId === 'auto' || presetId === currentPinned) {
+        pinnedMoodRef.current = null;
+        activeMoodRef.current = 'neutral';
+        setActiveMood('neutral');
+        handleUpdateProfile({ ...profile, pinnedMood: null });
+        return;
+      }
+      const option = MOOD_PRESET_OPTIONS.find((item) => item.id === presetId);
+      const nextMood = presetId as UrfiMoodType;
+      pinnedMoodRef.current = nextMood;
+      activeMoodRef.current = nextMood;
+      setActiveMood(nextMood);
+      handleUpdateProfile({
+        ...profile,
+        pinnedMood: nextMood,
+        conversationStyle: option?.conversationStyle || profile.conversationStyle || 'warm',
+      });
+    },
+    [profile, handleUpdateProfile]
+  );
 
   const handleThemeChange = useCallback((theme: ThemeId, showToast = false) => {
     setCurrentTheme(theme);
@@ -380,9 +566,19 @@ const App: React.FC = () => {
     syncCloudWorkspace({ alarms: newAlarms });
   }, []);
 
+  const handleRemindersChange = useCallback((newReminders: Reminder[]) => {
+    setReminders(newReminders);
+    remindersRef.current = newReminders;
+    saveStoredReminders(newReminders);
+  }, []);
+
   useEffect(() => {
     alarmsRef.current = alarms;
   }, [alarms]);
+
+  useEffect(() => {
+    remindersRef.current = reminders;
+  }, [reminders]);
 
   const scheduleNewAlarm = useCallback(
     (newAlarm: Alarm) => {
@@ -401,6 +597,39 @@ const App: React.FC = () => {
       setAlarmToast({
         timeLabel,
         message: `Alarm set for ${timeLabel} (${dateLabel})`,
+      });
+      setTimeout(() => {
+        setAlarmToast((curr) => (curr?.timeLabel === timeLabel ? null : curr));
+      }, 5000);
+    },
+    [profile.notificationsEnabled, profile.notificationPrefs]
+  );
+
+  const scheduleNewReminder = useCallback(
+    (title: string, date: string, time: string) => {
+      const newRem: Reminder = {
+        id: `rem-${Date.now()}`,
+        title,
+        date,
+        time,
+        completed: false,
+        notified: false,
+        createdAt: Date.now(),
+      };
+      setReminders((prev) => {
+        const updated = [newRem, ...prev];
+        remindersRef.current = updated;
+        saveStoredReminders(updated);
+        return updated;
+      });
+      if (profile.notificationsEnabled !== false && profile.notificationPrefs?.reminders !== false) {
+        requestAlarmNotificationPermission().catch(() => {});
+      }
+      const timeLabel = formatAlarmTime12h(time);
+      const dateLabel = formatAlarmDateLabel(date);
+      setAlarmToast({
+        timeLabel,
+        message: `Reminder: "${title}" at ${timeLabel} (${dateLabel})`,
       });
       setTimeout(() => {
         setAlarmToast((curr) => (curr?.timeLabel === timeLabel ? null : curr));
@@ -431,33 +660,56 @@ const App: React.FC = () => {
     [ringingAlarm, scheduleNewAlarm]
   );
 
-  // Alarm Ticker
+  // Alarm & Reminder Ticker
   useEffect(() => {
     const interval = setInterval(() => {
-      const now = Date.now();
+      const nowDate = new Date();
+      const now = nowDate.getTime();
       const dueAlarms = alarmsRef.current.filter(
         (a) => a.enabled && !a.triggered && now >= a.triggerAt
       );
-      if (dueAlarms.length === 0) return;
+      if (dueAlarms.length > 0) {
+        const dueIds = new Set(dueAlarms.map((a) => a.id));
+        const updated = alarmsRef.current.map((a) =>
+          dueIds.has(a.id) ? { ...a, triggered: true, enabled: false } : a
+        );
+        handleAlarmsChange(updated);
 
-      const dueIds = new Set(dueAlarms.map((a) => a.id));
-      const updated = alarmsRef.current.map((a) =>
-        dueIds.has(a.id) ? { ...a, triggered: true, enabled: false } : a
+        const firstDue = dueAlarms[0];
+        if (stopAlarmAudioRef.current) stopAlarmAudioRef.current();
+        stopAlarmAudioRef.current = startAlarmLoop();
+        setRingingAlarm(firstDue);
+
+        if (profile.notificationsEnabled !== false && profile.notificationPrefs?.alarms !== false) {
+          dueAlarms.forEach((a) => triggerAlarmBrowserNotification(a));
+        }
+      }
+
+      const todayStr = toLocalDateString(nowDate);
+      const nowTimeStr = toTime24String(nowDate);
+      const dueReminders = remindersRef.current.filter(
+        (r) => !r.completed && !r.notified && r.date === todayStr && r.time === nowTimeStr
       );
-      handleAlarmsChange(updated);
-
-      const firstDue = dueAlarms[0];
-      if (stopAlarmAudioRef.current) stopAlarmAudioRef.current();
-      stopAlarmAudioRef.current = startAlarmLoop();
-      setRingingAlarm(firstDue);
-
-      if (profile.notificationsEnabled !== false && profile.notificationPrefs?.alarms !== false) {
-        dueAlarms.forEach((a) => triggerAlarmBrowserNotification(a));
+      if (dueReminders.length > 0) {
+        const dueRemIds = new Set(dueReminders.map((r) => r.id));
+        handleRemindersChange(
+          remindersRef.current.map((r) => (dueRemIds.has(r.id) ? { ...r, notified: true } : r))
+        );
+        playAlarmChimeOnce();
+        const firstRem = dueReminders[0];
+        const timeLabel = formatAlarmTime12h(firstRem.time);
+        setAlarmToast({
+          timeLabel,
+          message: `Reminder due: ${firstRem.title}`,
+        });
+        if (profile.notificationsEnabled !== false && profile.notificationPrefs?.reminders !== false) {
+          dueReminders.forEach((r) => triggerReminderBrowserNotification(r));
+        }
       }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [handleAlarmsChange, profile.notificationsEnabled, profile.notificationPrefs]);
+  }, [handleAlarmsChange, handleRemindersChange, profile.notificationsEnabled, profile.notificationPrefs]);
 
   useEffect(() => {
     return () => {
@@ -531,7 +783,20 @@ const App: React.FC = () => {
     [profile, activeMood]
   );
 
+  // Compact system instruction for fast default chat turns
+  const compactChatSystemInstruction = useMemo(
+    () => withPermanentFemalePersona(buildSystemInstruction(profile, activeMood, { compact: true, mode: 'chat' })),
+    [profile, activeMood]
+  );
+
+  // Compact system instruction for ultra-low-latency voice conversations
+  const voiceSystemInstruction = useMemo(
+    () => withPermanentFemalePersona(buildSystemInstruction(profile, activeMood, { compact: true, mode: 'voice' })),
+    [profile, activeMood]
+  );
+
   const systemInstructionRef = useRef<string>(fullSystemInstruction);
+  const voiceSystemInstructionRef = useRef<string>(voiceSystemInstruction);
   const messagesRef = useRef<Message[]>(activeMessages);
   const appendMessagesRef = useRef(appendMessagesToConversation);
 
@@ -544,12 +809,57 @@ const App: React.FC = () => {
   }, [fullSystemInstruction]);
 
   useEffect(() => {
+    voiceSystemInstructionRef.current = voiceSystemInstruction;
+  }, [voiceSystemInstruction]);
+
+  useEffect(() => {
     messagesRef.current = activeMessages;
   }, [activeMessages]);
 
   useEffect(() => {
     appendMessagesRef.current = appendMessagesToConversation;
   }, [appendMessagesToConversation]);
+
+  const scheduleNewAlarmRef = useRef(scheduleNewAlarm);
+  useEffect(() => {
+    scheduleNewAlarmRef.current = scheduleNewAlarm;
+  }, [scheduleNewAlarm]);
+
+  const scheduleNewReminderRef = useRef(scheduleNewReminder);
+  useEffect(() => {
+    scheduleNewReminderRef.current = scheduleNewReminder;
+  }, [scheduleNewReminder]);
+
+  const handleThemeChangeRef = useRef(handleThemeChange);
+  useEffect(() => {
+    handleThemeChangeRef.current = handleThemeChange;
+  }, [handleThemeChange]);
+
+  const parseCameraControlCommand = (raw: string): 'on' | 'off' | 'flip' | null => {
+    const t = (raw || '').trim();
+    if (!t) return null;
+    if (
+      /\b(flip|switch|swap|palto|badlo|ghuma[oa]?)\s+(the\s+)?camera\b/i.test(t) ||
+      /\bcamera\s+(flip|switch|palto|badlo|ghuma[oa]?|change)\b/i.test(t) ||
+      /\b(front|back|rear|selfie)\s+camera(\s+(on|lagao|kholo|chalao|karo|dikhao))?\b/i.test(t)
+    ) {
+      return 'flip';
+    }
+    if (
+      /\b(close|stop|turn\s+off|disable|band|off)\s+(the\s+)?camera\b/i.test(t) ||
+      /\bcamera\s+(band|close|off|stop)\b/i.test(t) ||
+      /کیمر[ہاہ]\s*(بند|آف)/.test(t)
+    ) {
+      return 'off';
+    }
+    if (
+      /\b(live\s+camera|camera\s+vision|turn\s+on\s+(the\s+)?camera|camera\s+on\s*karo|camera\s+on|camera\s+se\s+dekho|use\s+camera)\b/i.test(t) ||
+      /کیمر[ہاہ]\s*(آن|ویژن)/.test(t)
+    ) {
+      return 'on';
+    }
+    return null;
+  };
 
   // Initialize Real-Time VoiceListeningSystem
   const voiceSystemRef = useRef<VoiceListeningSystem | null>(null);
@@ -563,7 +873,8 @@ const App: React.FC = () => {
         wakeWordEnabled: false,
         wakeWordPhrase: 'Hey Urfi',
         handsFreeContinuous: profile.handsFreeContinuous ?? true,
-        silenceTimeoutMs: 1500,
+        silenceTimeoutMs: 750,
+        liveTransportMode: profile.liveTransportMode || 'duplex-auto',
       },
       {
         onStateChange: (nextState) => {
@@ -574,12 +885,15 @@ const App: React.FC = () => {
         onTranscript: (transcript, isFinal) => {
           setVoiceTranscript(transcript);
           if (isFinal && transcript.trim()) {
+            setVoiceReply('');
             const clean = transcript.trim();
             const sent = analyzeUrduSentiment(clean, {
               userInput: clean,
               currentMood: activeMoodRef.current,
             });
-            setActiveMood(sent.mood);
+            if (!pinnedMoodRef.current) {
+              setActiveMood(sent.mood);
+            }
             setLiveTurns((prev) => [
               ...prev.slice(-24),
               { id: `${Date.now()}-lu`, role: 'user', text: clean, timestamp: Date.now() },
@@ -589,6 +903,9 @@ const App: React.FC = () => {
             ]);
           }
         },
+        onAssistantStream: (partial) => {
+          setVoiceReply(partial);
+        },
         onAssistantResponse: (response) => {
           const femReply = enforceFeminineSelfReferences(response);
           setVoiceReply(femReply);
@@ -596,7 +913,9 @@ const App: React.FC = () => {
             assistantOutput: femReply,
             currentMood: activeMoodRef.current,
           });
-          setActiveMood(sent.mood);
+          if (!pinnedMoodRef.current) {
+            setActiveMood(sent.mood);
+          }
           setLiveTurns((prev) => [
             ...prev.slice(-24),
             { id: `${Date.now()}-la`, role: 'assistant', text: femReply, timestamp: Date.now() },
@@ -608,8 +927,246 @@ const App: React.FC = () => {
         onError: (errMsg) => setVoiceError(errMsg),
         onWakeWord: () => {},
         onEngineChange: (engine) => setVoiceCaptureEngine(engine),
+        onTransportChange: (transport) => setLiveTransport(transport),
+        onAudioRouteChange: (routeStat) => setAudioRouteStatus(routeStat),
+        onToolActivity: (activity) => setLiveToolActivity(activity),
+        onLiveToolCall: async (name, args) => {
+          if (name === 'setAlarm') {
+            const label = String(args?.label || 'Alarm').trim() || 'Alarm';
+            const relMins = Number(args?.relativeMinutes);
+            let newAlarm: Alarm | null = null;
+            if (Number.isFinite(relMins) && relMins > 0) {
+              newAlarm = createAlarmFromRelativeMinutes(relMins, label);
+            } else if (typeof args?.time === 'string' && args.time.trim()) {
+              newAlarm = createAlarmFromTime(
+                args.time.trim(),
+                typeof args?.date === 'string' ? args.date.trim() : undefined,
+                label
+              );
+            }
+            if (!newAlarm) {
+              return {
+                ok: false,
+                label: 'Alarm time missing',
+                result: { ok: false, error: 'Please specify time or relativeMinutes.' },
+              };
+            }
+            scheduleNewAlarmRef.current(newAlarm);
+            if (isNativeAndroidApk()) {
+              const targetDate = new Date(newAlarm.triggerAt);
+              void scheduleNativeAndroidAlarm({
+                hour: targetDate.getHours(),
+                minute: targetDate.getMinutes(),
+                label: newAlarm.label,
+              });
+            }
+            return {
+              ok: true,
+              label: `Alarm • ${formatAlarmTime12h(newAlarm.time)}`,
+              result: {
+                ok: true,
+                time: newAlarm.time,
+                date: newAlarm.date,
+                label: newAlarm.label,
+              },
+            };
+          }
+
+          if (name === 'setReminder') {
+            const title = String(args?.title || 'Reminder').trim() || 'Reminder';
+            const relMins = Number(args?.relativeMinutes);
+            let remDate = typeof args?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date.trim())
+              ? args.date.trim()
+              : toLocalDateString(new Date());
+            let remTime = typeof args?.time === 'string' && /^\d{1,2}:\d{2}$/.test(args.time.trim())
+              ? args.time.trim().padStart(5, '0')
+              : toTime24String(new Date(Date.now() + 15 * 60000));
+            if (Number.isFinite(relMins) && relMins > 0) {
+              const target = new Date(Date.now() + relMins * 60000);
+              remDate = toLocalDateString(target);
+              remTime = toTime24String(target);
+            }
+            scheduleNewReminderRef.current(title, remDate, remTime);
+            return {
+              ok: true,
+              label: `Reminder • ${title}`,
+              result: { ok: true, title, date: remDate, time: remTime },
+            };
+          }
+
+          if (name === 'setTheme') {
+            const rawTheme = String(args?.themeId || '').trim() as ThemeId;
+            if (!rawTheme || !(rawTheme in THEMES)) {
+              return {
+                ok: false,
+                label: 'Unknown theme',
+                result: { ok: false, error: 'Unsupported themeId.' },
+              };
+            }
+            handleThemeChangeRef.current(rawTheme, true);
+            return {
+              ok: true,
+              label: `Theme • ${THEMES[rawTheme].name}`,
+              result: { ok: true, themeId: rawTheme, name: THEMES[rawTheme].name },
+            };
+          }
+
+          if (name === 'controlDevice') {
+            const action = String(args?.action || '').trim();
+            const target = String(args?.target || '').trim();
+
+            if (action === 'camera_on' || action === 'camera_off' || action === 'camera_flip') {
+              const camAction =
+                action === 'camera_on' ? 'on' : action === 'camera_off' ? 'off' : 'flip';
+              setLiveCameraCommand({ action: camAction, seq: Date.now() });
+              return {
+                ok: true,
+                label:
+                  camAction === 'on'
+                    ? 'Camera Vision On'
+                    : camAction === 'off'
+                    ? 'Camera Off'
+                    : 'Camera Switched',
+                result: { ok: true, action },
+              };
+            }
+
+            if (action === 'flashlight_on' || action === 'flashlight_off') {
+              const res = await setDeviceFlashlight(action === 'flashlight_on');
+              return {
+                ok: res.ok,
+                label: res.ok
+                  ? res.enabled
+                    ? 'Flashlight On'
+                    : 'Flashlight Off'
+                  : 'Flashlight unavailable',
+                result: res,
+              };
+            }
+
+            if (action === 'open_app') {
+              const res = await launchAppByQuery(target);
+              const nextLogs = saveStoredMobileActionLog({
+                id: `log-${Date.now()}`,
+                type: 'open_app',
+                target: res.launchedLabel || target || 'App',
+                summary: `Open ${res.launchedLabel || target || 'App'}`,
+                outcome: res.ok ? 'launched' : 'failed',
+                channel: res.channel,
+                detail:
+                  res.error ||
+                  (res.launchedPackage
+                    ? `${res.launchedPackage} (${res.launchMethod || 'intent'})`
+                    : res.isBrowserPreview
+                    ? 'Browser web fallback opened'
+                    : undefined),
+                timestamp: Date.now(),
+              });
+              setActionLogs(nextLogs);
+              return {
+                ok: res.ok,
+                label: res.ok
+                  ? res.isBrowserPreview
+                    ? `Web: ${res.launchedLabel || target}`
+                    : `Opened ${res.launchedLabel || target}`
+                  : `Unavailable: ${target || 'App'}`,
+                result: res,
+              };
+            }
+
+            if (action === 'open_settings') {
+              const key = target.toLowerCase() || 'general';
+              const res = await executeOpenDeviceSetting(key);
+              return {
+                ok: res.ok,
+                label: res.ok ? `Settings • ${key}` : 'Settings unavailable',
+                result: res,
+              };
+            }
+
+            if (action === 'navigate') {
+              const res = await openGoogleMapsNavigation({
+                destination: target,
+                mode: target ? 'navigate' : 'search',
+              });
+              return {
+                ok: res.ok,
+                label: res.ok ? `Maps • ${target || 'Open'}` : 'Maps blocked',
+                result: res,
+              };
+            }
+
+            if (action === 'volume') {
+              const rawPct = Number(args?.levelPercent);
+              const levelPercent = Number.isFinite(rawPct)
+                ? Math.max(0, Math.min(100, Math.round(rawPct)))
+                : undefined;
+              const res = await setDeviceVolume({ stream: 'media', levelPercent });
+              return {
+                ok: res.ok,
+                label: res.ok ? `Volume ${res.percent ?? levelPercent ?? ''}%` : 'Volume unavailable',
+                result: res,
+              };
+            }
+
+            return {
+              ok: false,
+              label: 'Unsupported control action',
+              result: { ok: false, error: `Unsupported action: ${action}` },
+            };
+          }
+
+          return {
+            ok: false,
+            label: `Unknown tool: ${name}`,
+            result: { ok: false, error: `Unknown tool: ${name}` },
+          };
+        },
+        onInterceptCommand: async (spokenText) => {
+          const camCmd = parseCameraControlCommand(spokenText);
+          if (camCmd) {
+            setLiveCameraCommand({ action: camCmd, seq: Date.now() });
+            if (camCmd === 'on') {
+              return 'Ji bilkul! Maine live camera vision on kar diya hai — ab aap mujhe kuch bhi dikha kar pooch sakte hain.';
+            }
+            if (camCmd === 'off') {
+              return 'Theek hai, maine camera band kar diya hai.';
+            }
+            return 'Ji, maine camera switch kar diya hai.';
+          }
+          const parsedRem = parseReminderCommand(spokenText);
+          if (parsedRem.isReminderIntent) {
+            if (parsedRem.reminder) {
+              scheduleNewReminderRef.current(
+                parsedRem.reminder.title,
+                parsedRem.reminder.date,
+                parsedRem.reminder.time
+              );
+              return `Ji bilkul! Maine "${parsedRem.reminder.title}" ka reminder ${formatAlarmTime12h(parsedRem.reminder.time)} (${formatAlarmDateLabel(parsedRem.reminder.date)}) ke liye set kar diya hai.`;
+            }
+            return 'Zaroor! Reminder ke liye time bhi batayein, jaise "6 PM" ya "10 minutes baad".';
+          }
+          const parsedAlarm = parseAlarmCommand(spokenText);
+          if (parsedAlarm.isAlarmIntent) {
+            if (parsedAlarm.alarm) {
+              const targetDate = new Date(parsedAlarm.alarm.triggerAt);
+              const newAlarm = createAlarmFromDate(targetDate, parsedAlarm.alarm.label);
+              scheduleNewAlarmRef.current(newAlarm);
+              if (isNativeAndroidApk()) {
+                void scheduleNativeAndroidAlarm({
+                  hour: targetDate.getHours(),
+                  minute: targetDate.getMinutes(),
+                  label: newAlarm.label,
+                });
+              }
+              return `Ji bilkul! Maine ${formatAlarmTime12h(newAlarm.time)} (${formatAlarmDateLabel(newAlarm.date)}) ke liye alarm set kar diya hai.`;
+            }
+            return 'Zaroor! Alarm ka time batayein, jaise "Subah 6:30 baje" ya "10 minutes".';
+          }
+          return handleAssistantCommandTurnRef.current(spokenText);
+        },
       },
-      () => systemInstructionRef.current,
+      () => voiceSystemInstructionRef.current,
       () => messagesRef.current
     );
 
@@ -628,6 +1185,7 @@ const App: React.FC = () => {
       speechRate: profile.speechRate || 1.0,
       voicePitch: profile.voicePitch || 1.05,
       handsFreeContinuous: profile.handsFreeContinuous ?? true,
+      liveTransportMode: profile.liveTransportMode || 'duplex-auto',
     });
   }, [
     profile.language,
@@ -635,9 +1193,13 @@ const App: React.FC = () => {
     profile.speechRate,
     profile.voicePitch,
     profile.handsFreeContinuous,
+    profile.liveTransportMode,
   ]);
 
   const navigateTo = useCallback((route: AppRoute) => {
+    if (route !== 'live-listen') {
+      preLiveRouteRef.current = route;
+    }
     setActiveRoute(route);
     setMobileDrawerOpen(false);
     setNotifPopoverOpen(false);
@@ -650,6 +1212,7 @@ const App: React.FC = () => {
 
   const handleStartLiveListen = useCallback(async () => {
     ttsEngine.unlockAudio();
+    sfxEngine.playVoiceStart();
     navigateTo('live-listen');
     setVoiceError(null);
     setVoiceTranscript('');
@@ -660,10 +1223,45 @@ const App: React.FC = () => {
   }, [navigateTo]);
 
   const handleStopLiveListen = useCallback(() => {
+    const currentState = voiceSystemRef.current?.getState();
+    const wasActive = Boolean(currentState && currentState !== 'IDLE');
     voiceSystemRef.current?.stopListeningSession();
     voiceSystemRef.current?.setMicMuted(false);
     setMicMuted(false);
     setVoiceAudioLevel(0);
+    setLiveToolActivity(null);
+    if (wasActive) {
+      sfxEngine.playVoiceStop();
+    }
+  }, []);
+
+  const handleToggleHomeVoiceOrb = useCallback(async () => {
+    const activeState = voiceSystemRef.current?.getState() || voiceStateRef.current;
+    if (activeState === 'SPEAKING') {
+      voiceSystemRef.current?.interruptAssistant();
+      return;
+    }
+    if (
+      activeState === 'LISTENING' ||
+      activeState === 'PROCESSING' ||
+      activeState === 'THINKING'
+    ) {
+      handleStopLiveListen();
+      return;
+    }
+
+    ttsEngine.unlockAudio();
+    sfxEngine.playVoiceStart();
+    setVoiceError(null);
+    setVoiceTranscript('');
+    setVoiceReply('');
+    setMicMuted(false);
+    voiceSystemRef.current?.setMicMuted(false);
+    await voiceSystemRef.current?.startListeningSession();
+  }, [handleStopLiveListen]);
+
+  const getMicFrequencyData = useCallback((target?: Uint8Array) => {
+    return voiceSystemRef.current?.getFrequencyData(target) ?? null;
   }, []);
 
   const handleToggleMicMute = useCallback(() => {
@@ -687,6 +1285,817 @@ const App: React.FC = () => {
     handleUpdateProfile({ ...profile, handsFreeContinuous: next });
     voiceSystemRef.current?.updateConfig({ handsFreeContinuous: next });
   }, [profile, handleUpdateProfile]);
+
+  const handleAssistantCommandTurn = useCallback(
+    async (rawInput: string): Promise<string | null> => {
+      const inputText = (rawInput || '').trim();
+      if (!inputText) return null;
+
+      const copy = buildWhatsAppPromptCopy(profileLanguageRef.current);
+      const currentPending = pendingMobileActionRef.current;
+
+      // 1. Handle multi-turn WhatsApp workflow follow-ups
+      if (currentPending?.type === 'whatsapp') {
+        const decision = parseWhatsAppConfirmationReply(inputText);
+        const step =
+          currentPending.workflowStep ||
+          (currentPending.phoneNumber && currentPending.messageBody?.trim()
+            ? 'awaiting_confirmation'
+            : currentPending.phoneNumber
+            ? 'awaiting_message'
+            : 'awaiting_contact');
+
+        if (decision === 'cancel') {
+          setPendingMobileAction(null);
+          const targetLabel = currentPending.recipientName || currentPending.phoneNumber || 'Contact';
+          const logs = saveStoredMobileActionLog({
+            id: `log-${Date.now()}`,
+            type: 'whatsapp',
+            target: targetLabel,
+            summary: `Cancelled WhatsApp message to ${targetLabel}`,
+            channel: isNativeAndroidApk() ? 'capacitor-android' : 'web-deep-link',
+            outcome: 'cancelled',
+            timestamp: Date.now(),
+          });
+          setActionLogs(logs);
+          return copy.cancelled();
+        }
+
+        if (decision === 'edit' && currentPending.phoneNumber) {
+          setPendingMobileAction({
+            ...currentPending,
+            messageBody: '',
+            workflowStep: 'awaiting_message',
+          });
+          return copy.askEditMessage(currentPending.recipientName || currentPending.phoneNumber);
+        }
+
+        if (step === 'awaiting_contact') {
+          const freshIntent = parseMobileAssistantIntent(inputText, quickContactsRef.current);
+          if (freshIntent && freshIntent.type !== 'whatsapp') {
+            if (freshIntent.type === 'open_app') {
+              const appLabel = freshIntent.targetAppLabel || 'App';
+              const res = await launchAppByQuery(appLabel, freshIntent.targetPackageName);
+              const finalLabel = res.launchedLabel || appLabel;
+              const nextLogs = saveStoredMobileActionLog({
+                id: `log-${Date.now()}`,
+                type: 'open_app',
+                target: finalLabel,
+                summary: `Open ${finalLabel}`,
+                outcome: res.ok ? 'launched' : 'failed',
+                channel: res.channel,
+                detail:
+                  res.error ||
+                  (res.launchedPackage
+                    ? `${res.launchedPackage} (${res.launchMethod || 'intent'})`
+                    : res.isBrowserPreview
+                    ? 'Browser web fallback opened'
+                    : undefined),
+                timestamp: Date.now(),
+              });
+              setActionLogs(nextLogs);
+              setPendingMobileAction(null);
+              if (res.ok && res.channel === 'capacitor-android') {
+                return `Ji, maine ${finalLabel} open kar diya hai.`;
+              }
+              if (res.ok && res.channel === 'web-deep-link') {
+                return `Browser preview mein installed Android app direct launch nahi ho sakti, is liye maine ${finalLabel} ka web version open kiya hai. Native Android app intent (PackageManager + UrfiDeviceBridgePlugin) packaged APK mein chalta hai.`;
+              }
+              return res.error || `${finalLabel} is device par install ya available nahi mila.`;
+            }
+            if (freshIntent.type === 'flashlight') {
+              const desired = freshIntent.flashlightEnabled !== false;
+              const res = await setDeviceFlashlight(desired);
+              setActionLogs(
+                saveStoredMobileActionLog({
+                  id: `log-${Date.now()}`,
+                  type: 'flashlight',
+                  target: desired ? 'Flashlight ON' : 'Flashlight OFF',
+                  summary: `Flashlight ${desired ? 'ON' : 'OFF'}`,
+                  outcome: res.ok ? 'launched' : 'failed',
+                  channel: res.channel,
+                  detail: res.error,
+                  timestamp: Date.now(),
+                })
+              );
+              setPendingMobileAction(null);
+              return res.ok
+                ? `Ji, maine flashlight ${res.enabled ? 'ON' : 'OFF'} kar di hai.`
+                : res.error || 'Is device ya browser par flashlight control available nahi hai.';
+            }
+            if (freshIntent.type === 'volume') {
+              const stream = freshIntent.volumeStream || 'media';
+              const res = await setDeviceVolume({
+                stream,
+                levelPercent: freshIntent.volumePercent,
+                direction: freshIntent.volumeDirection,
+              });
+              setActionLogs(
+                saveStoredMobileActionLog({
+                  id: `log-${Date.now()}`,
+                  type: 'volume',
+                  target: `${stream} Volume`,
+                  summary: freshIntent.volumeDirection
+                    ? `${stream} volume ${freshIntent.volumeDirection}`
+                    : `Set ${stream} volume to ${freshIntent.volumePercent ?? ''}%`,
+                  outcome: res.ok ? 'launched' : 'failed',
+                  channel: res.channel,
+                  detail: res.error,
+                  timestamp: Date.now(),
+                })
+              );
+              setPendingMobileAction(null);
+              return res.ok
+                ? `Ji, ${stream} volume ${res.percent ?? freshIntent.volumePercent ?? ''}% par set ho gaya hai.`
+                : res.error || 'Device volume change nahi ho saka.';
+            }
+            if (freshIntent.type === 'maps_navigation') {
+              const dest = (freshIntent.mapsDestination || '').trim();
+              const mode = freshIntent.mapsMode || (dest ? 'navigate' : 'search');
+              const res = await openGoogleMapsNavigation({ destination: dest, mode });
+              setActionLogs(
+                saveStoredMobileActionLog({
+                  id: `log-${Date.now()}`,
+                  type: 'maps_navigation',
+                  target: dest || 'Google Maps',
+                  summary: dest ? `Maps ${mode}: ${dest}` : 'Open Google Maps',
+                  outcome: res.ok ? 'launched' : 'failed',
+                  channel: res.channel,
+                  detail: res.error,
+                  timestamp: Date.now(),
+                })
+              );
+              setPendingMobileAction(null);
+              if (res.ok) {
+                return res.channel === 'capacitor-android'
+                  ? dest
+                    ? `Ji, maine "${dest}" ke liye Google Maps navigation start kar di hai.`
+                    : 'Ji, maine Google Maps open kar diya hai.'
+                  : `Browser preview mein native Google Maps app nahi khulti, is liye maine Google Maps web link${dest ? ` ("${dest}")` : ''} open kiya hai.`;
+              }
+              return res.error || 'Google Maps open nahi ho saka.';
+            }
+            if (freshIntent.type === 'device_setting') {
+              const key = freshIntent.settingKey || 'general';
+              const res = await executeOpenDeviceSetting(key);
+              setActionLogs(
+                saveStoredMobileActionLog({
+                  id: `log-${Date.now()}`,
+                  type: 'device_setting',
+                  target: key,
+                  summary: `Open ${key} settings`,
+                  outcome: res.ok ? 'launched' : 'failed',
+                  channel: res.channel,
+                  detail: res.error,
+                  timestamp: Date.now(),
+                })
+              );
+              setPendingMobileAction(null);
+              return res.ok
+                ? `Ji, maine ${key} settings open kar di hain.`
+                : res.error || `${key} settings open nahi ho sakin.`;
+            }
+            setPendingMobileAction(freshIntent);
+            if (freshIntent.type === 'call') {
+              return `Ji! Maine ${freshIntent.recipientName || 'Phone Call'} ka dial confirmation khol diya hai — confirm kar dein.`;
+            }
+            if (freshIntent.type === 'read_notifications') {
+              return 'Maine notifications panel khol diya hai. Permission allow karke notifications dekh lein.';
+            }
+            return 'Maine confirmation screen khol di hai.';
+          }
+
+          let hasContactsConsent = Boolean(permissionConsentsRef.current.contacts);
+          if (isNativeAndroidApk() && !hasContactsConsent) {
+            const permRes = await requestPermissionByKey('contacts');
+            hasContactsConsent = permRes.granted;
+            setPermissionConsent('contacts', permRes.granted);
+            setPermissionConsents((prev) => {
+              const next = { ...prev, contacts: permRes.granted };
+              saveStoredPermissionConsents(next);
+              return next;
+            });
+          }
+
+          let lookup = await lookupContactsWithAndroidFallback(
+            inputText,
+            quickContactsRef.current,
+            hasContactsConsent
+          );
+
+          if (lookup.androidPermissionMissing && isNativeAndroidApk()) {
+            setPermissionConsent('contacts', false);
+            setPermissionConsents((prev) => {
+              const next = { ...prev, contacts: false };
+              saveStoredPermissionConsents(next);
+              return next;
+            });
+            const permRes = await requestPermissionByKey('contacts');
+            hasContactsConsent = permRes.granted;
+            setPermissionConsent('contacts', permRes.granted);
+            setPermissionConsents((prev) => {
+              const next = { ...prev, contacts: permRes.granted };
+              saveStoredPermissionConsents(next);
+              return next;
+            });
+            if (hasContactsConsent) {
+              lookup = await lookupContactsWithAndroidFallback(
+                inputText,
+                quickContactsRef.current,
+                true
+              );
+            }
+          }
+
+          const picked = lookup.exactMatch || (lookup.matches.length === 1 ? lookup.matches[0] : null);
+          if (picked) {
+            const msg = (currentPending.messageBody || '').trim();
+            if (msg) {
+              setPendingMobileAction({
+                ...currentPending,
+                recipientName: picked.name,
+                phoneNumber: picked.phone,
+                matchedContacts: lookup.matches,
+                workflowStep: 'awaiting_confirmation',
+              });
+              return copy.askConfirmation(picked.name, msg);
+            }
+            setPendingMobileAction({
+              ...currentPending,
+              recipientName: picked.name,
+              phoneNumber: picked.phone,
+              matchedContacts: lookup.matches,
+              workflowStep: 'awaiting_message',
+            });
+            return copy.askMessage(picked.name);
+          }
+
+          if (lookup.matches.length > 1) {
+            setPendingMobileAction({
+              ...currentPending,
+              recipientName: inputText,
+              matchedContacts: lookup.matches,
+              workflowStep: 'awaiting_contact',
+            });
+            return copy.askContactDisambiguate(lookup.matches.slice(0, 4).map((m) => m.name));
+          }
+
+          const rawDigits = sanitizePhoneForDialer(inputText);
+          if (rawDigits.length >= 7) {
+            const msg = (currentPending.messageBody || '').trim();
+            setPendingMobileAction({
+              ...currentPending,
+              recipientName: currentPending.recipientName || rawDigits,
+              phoneNumber: rawDigits,
+              workflowStep: msg ? 'awaiting_confirmation' : 'awaiting_message',
+            });
+            return msg
+              ? copy.askConfirmation(currentPending.recipientName || rawDigits, msg)
+              : copy.askMessage(currentPending.recipientName || rawDigits);
+          }
+
+          return copy.askContactPicker(inputText);
+        }
+
+        if (step === 'awaiting_message') {
+          const cleanBody = inputText.trim();
+          if (!cleanBody) {
+            return copy.askMessage(currentPending.recipientName || currentPending.phoneNumber || 'Contact');
+          }
+          const displayName = currentPending.recipientName || currentPending.phoneNumber || 'Contact';
+          setPendingMobileAction({
+            ...currentPending,
+            messageBody: cleanBody,
+            workflowStep: 'awaiting_confirmation',
+          });
+          return copy.askConfirmation(displayName, cleanBody);
+        }
+
+        if (step === 'awaiting_confirmation') {
+          const displayName = currentPending.recipientName || currentPending.phoneNumber || 'Contact';
+          const msgBody = (currentPending.messageBody || '').trim();
+          if (decision === 'confirm') {
+            const res = await executeWhatsAppSend({
+              phoneNumber: currentPending.phoneNumber || '',
+              message: msgBody,
+              mode: currentPending.preferredChannel || 'auto',
+            });
+
+            if (res.ok && res.deliveryMode === 'cloud-api-sent') {
+              const logId = `log-${Date.now()}`;
+              const logs = saveStoredMobileActionLog({
+                id: logId,
+                type: 'whatsapp',
+                target: displayName,
+                summary: `Sent WhatsApp message to ${displayName} via Business Cloud API`,
+                channel: 'whatsapp-cloud-api',
+                outcome: 'sent',
+                messageId: res.messageId,
+                deliveryStatus: 'accepted',
+                detail: res.messageId ? `Meta Message ID: ${res.messageId}` : undefined,
+                timestamp: Date.now(),
+              });
+              setActionLogs(logs);
+              setPendingMobileAction(null);
+
+              if (res.messageId) {
+                const msgId = res.messageId;
+                setTimeout(() => {
+                  void checkWhatsAppDeliveryStatus(msgId).then((delivery) => {
+                    if (!delivery.found || delivery.status === 'unknown') return;
+                    const updatedLogs = updateStoredMobileActionLog(logId, {
+                      deliveryStatus: delivery.status,
+                      outcome: delivery.status === 'failed' ? 'failed' : 'sent',
+                      detail: delivery.errorMessage
+                        ? `Meta Error: ${delivery.errorMessage}`
+                        : `Meta Message ID: ${msgId} (${delivery.status})`,
+                    });
+                    setActionLogs(updatedLogs);
+                    if (delivery.status === 'failed') {
+                      setVoiceReply(
+                        copy.cloudApiDeliveryUpdated(displayName, 'failed', delivery.errorMessage)
+                      );
+                    }
+                  });
+                }, 3500);
+              }
+              return copy.sentCloudApi(displayName, res.messageId);
+            }
+
+            if (res.ok && res.deliveryMode === 'opened-app-manual-send') {
+              const fallbackNote = res.fallbackUsed
+                ? `Cloud API fallback (${res.fallbackReason || 'invalid config'})`
+                : undefined;
+              const logs = saveStoredMobileActionLog({
+                id: `log-${Date.now()}`,
+                type: 'whatsapp',
+                target: displayName,
+                summary: `Prepared WhatsApp message for ${displayName} (user must tap Send)`,
+                channel: res.channel,
+                outcome: 'opened-tap-send',
+                deliveryStatus: 'manual-pending',
+                detail: [res.packageUsed ? `Opened ${res.packageUsed}` : '', fallbackNote || '']
+                  .filter(Boolean)
+                  .join(' • ') || undefined,
+                timestamp: Date.now(),
+              });
+              setActionLogs(logs);
+              setPendingMobileAction(null);
+              return res.fallbackUsed
+                ? `${copy.openedStandardWhatsApp(displayName)} (Note: Cloud API unavailable/invalid thi, is liye standard WhatsApp khola gaya.)`
+                : copy.openedStandardWhatsApp(displayName);
+            }
+
+            const failLogs = saveStoredMobileActionLog({
+              id: `log-${Date.now()}`,
+              type: 'whatsapp',
+              target: displayName,
+              summary: `Failed WhatsApp send to ${displayName}`,
+              channel: res.channel,
+              outcome: 'failed',
+              deliveryStatus: 'failed',
+              detail: res.error,
+              timestamp: Date.now(),
+            });
+            setActionLogs(failLogs);
+            return copy.sendFailed(res.error || 'Message send nahi ho saka.');
+          }
+
+          return copy.askConfirmation(displayName, msgBody);
+        }
+      }
+
+      // 2. Camera control command from text/voice
+      if (
+        /\b(flip|switch|swap|palto|badlo|ghuma[oa]?)\s+(the\s+)?camera\b/i.test(inputText) ||
+        /\bcamera\s+(flip|switch|palto|badlo|ghuma[oa]?|change)\b/i.test(inputText) ||
+        /\b(front|back|rear|selfie)\s+camera(\s+(on|lagao|kholo|chalao|karo|dikhao))?\b/i.test(inputText)
+      ) {
+        setLiveCameraCommand({ action: 'flip', seq: Date.now() });
+        return 'Ji, maine camera switch kar diya hai.';
+      }
+      if (
+        /\b(close|stop|turn\s+off|disable|band|off)\s+(the\s+)?camera\b/i.test(inputText) ||
+        /\bcamera\s+(band|close|off|stop)\b/i.test(inputText) ||
+        /کیمر[ہاہ]\s*(بند|آف)/.test(inputText)
+      ) {
+        setLiveCameraCommand({ action: 'off', seq: Date.now() });
+        return 'Theek hai, maine camera band kar diya hai.';
+      }
+      if (
+        /\b(live\s+camera|camera\s+vision|turn\s+on\s+(the\s+)?camera|camera\s+on\s*karo|camera\s+on|camera\s+se\s+dekho|use\s+camera)\b/i.test(inputText) ||
+        /کیمر[ہاہ]\s*(آن|ویژن)/.test(inputText)
+      ) {
+        setLiveCameraCommand({ action: 'on', seq: Date.now() });
+        navigateTo('live-listen');
+        return 'Ji bilkul! Maine live camera vision khol diya hai — ab aap mujhe kuch bhi dikha kar pooch sakte hain.';
+      }
+
+      // 3. Detect new mobile assistant intent
+      const intent = parseMobileAssistantIntent(inputText, quickContactsRef.current);
+      if (!intent) return null;
+
+      if (intent.type === 'whatsapp') {
+        let hasContactsConsent = Boolean(permissionConsentsRef.current.contacts);
+        if (isNativeAndroidApk() && !hasContactsConsent) {
+          const permRes = await requestPermissionByKey('contacts');
+          hasContactsConsent = permRes.granted;
+          setPermissionConsent('contacts', permRes.granted);
+          setPermissionConsents((prev) => {
+            const next = { ...prev, contacts: permRes.granted };
+            saveStoredPermissionConsents(next);
+            return next;
+          });
+        }
+
+        const lookupQuery = intent.recipientName || intent.phoneNumber || '';
+        let lookup = await lookupContactsWithAndroidFallback(
+          lookupQuery,
+          quickContactsRef.current,
+          hasContactsConsent
+        );
+
+        if (lookup.androidPermissionMissing && isNativeAndroidApk()) {
+          setPermissionConsent('contacts', false);
+          setPermissionConsents((prev) => {
+            const next = { ...prev, contacts: false };
+            saveStoredPermissionConsents(next);
+            return next;
+          });
+          const permRes = await requestPermissionByKey('contacts');
+          hasContactsConsent = permRes.granted;
+          setPermissionConsent('contacts', permRes.granted);
+          setPermissionConsents((prev) => {
+            const next = { ...prev, contacts: permRes.granted };
+            saveStoredPermissionConsents(next);
+            return next;
+          });
+          if (hasContactsConsent) {
+            lookup = await lookupContactsWithAndroidFallback(
+              lookupQuery,
+              quickContactsRef.current,
+              true
+            );
+          }
+        }
+
+        const chosen = lookupQuery
+          ? lookup.exactMatch || (lookup.matches.length === 1 ? lookup.matches[0] : null)
+          : null;
+        const resolvedPhone = chosen?.phone || intent.phoneNumber || '';
+        const resolvedName = chosen?.name || intent.recipientName || resolvedPhone;
+        const msgBody = (intent.messageBody || '').trim();
+
+        if (resolvedPhone && msgBody) {
+          setPendingMobileAction({
+            ...intent,
+            recipientName: resolvedName,
+            phoneNumber: resolvedPhone,
+            matchedContacts: lookup.matches,
+            workflowStep: 'awaiting_confirmation',
+          });
+          return copy.askConfirmation(resolvedName, msgBody);
+        }
+
+        if (resolvedPhone && !msgBody) {
+          setPendingMobileAction({
+            ...intent,
+            recipientName: resolvedName,
+            phoneNumber: resolvedPhone,
+            matchedContacts: lookup.matches,
+            workflowStep: 'awaiting_message',
+          });
+          return copy.askMessage(resolvedName);
+        }
+
+        if (lookupQuery && lookup.matches.length > 1) {
+          setPendingMobileAction({
+            ...intent,
+            recipientName: intent.recipientName || '',
+            matchedContacts: lookup.matches,
+            workflowStep: 'awaiting_contact',
+          });
+          return copy.askContactDisambiguate(lookup.matches.slice(0, 4).map((m) => m.name));
+        }
+
+        setPendingMobileAction({
+          ...intent,
+          matchedContacts: lookup.matches,
+          workflowStep: 'awaiting_contact',
+        });
+        return copy.askContactPicker(intent.recipientName || '');
+      }
+
+      if (intent.type === 'call') {
+        const lookupQuery = intent.recipientName || intent.phoneNumber || '';
+        let resolvedIntent = intent;
+        if (lookupQuery && !intent.phoneNumber) {
+          const lookup = await lookupContactsWithAndroidFallback(
+            lookupQuery,
+            quickContactsRef.current,
+            Boolean(permissionConsentsRef.current.contacts)
+          );
+          if (lookup.matches.length > 0) {
+            resolvedIntent = {
+              ...intent,
+              recipientName: lookup.matches[0].name,
+              phoneNumber: lookup.matches[0].phone,
+              matchedContacts: lookup.matches,
+            };
+          }
+        }
+        setPendingMobileAction(resolvedIntent);
+        return `Ji! Maine ${resolvedIntent.recipientName || 'Phone Call'} ka dial confirmation khol diya hai — confirm kar dein.`;
+      }
+
+      if (intent.type === 'open_app') {
+        const appLabel = intent.targetAppLabel || 'App';
+        const res = await launchAppByQuery(appLabel, intent.targetPackageName);
+        const finalLabel = res.launchedLabel || appLabel;
+        const nextLogs = saveStoredMobileActionLog({
+          id: `log-${Date.now()}`,
+          type: 'open_app',
+          target: finalLabel,
+          summary: `Open ${finalLabel}`,
+          outcome: res.ok ? 'launched' : 'failed',
+          channel: res.channel,
+          detail:
+            res.error ||
+            (res.launchedPackage
+              ? `${res.launchedPackage} (${res.launchMethod || 'intent'})`
+              : res.isBrowserPreview
+              ? 'Browser web fallback opened'
+              : undefined),
+          timestamp: Date.now(),
+        });
+        setActionLogs(nextLogs);
+        if (res.ok && res.channel === 'capacitor-android') {
+          return `Ji, maine ${finalLabel} open kar diya hai.`;
+        }
+        if (res.ok && res.channel === 'web-deep-link') {
+          return `Browser preview mein installed Android app direct launch nahi ho sakti, is liye maine ${finalLabel} ka web version open kiya hai. Native Android app intent (PackageManager + UrfiDeviceBridgePlugin) packaged APK mein chalta hai.`;
+        }
+        return res.error || `${finalLabel} is device par install ya available nahi mila.`;
+      }
+      if (intent.type === 'flashlight') {
+        const desired = intent.flashlightEnabled !== false;
+        const res = await setDeviceFlashlight(desired);
+        const logs = saveStoredMobileActionLog({
+          id: `log-${Date.now()}`,
+          type: 'flashlight',
+          target: desired ? 'Flashlight ON' : 'Flashlight OFF',
+          summary: `Flashlight ${desired ? 'ON' : 'OFF'}`,
+          outcome: res.ok ? 'launched' : 'failed',
+          channel: res.channel,
+          detail: res.error,
+          timestamp: Date.now(),
+        });
+        setActionLogs(logs);
+        return res.ok
+          ? `Ji, maine flashlight ${res.enabled ? 'ON' : 'OFF'} kar di hai.`
+          : res.error || 'Is device ya browser par flashlight control available nahi hai.';
+      }
+      if (intent.type === 'volume') {
+        const stream = intent.volumeStream || 'media';
+        const res = await setDeviceVolume({
+          stream,
+          levelPercent: intent.volumePercent,
+          direction: intent.volumeDirection,
+        });
+        const logs = saveStoredMobileActionLog({
+          id: `log-${Date.now()}`,
+          type: 'volume',
+          target: `${stream} Volume`,
+          summary: intent.volumeDirection
+            ? `${stream} volume ${intent.volumeDirection}`
+            : `Set ${stream} volume to ${intent.volumePercent ?? ''}%`,
+          outcome: res.ok ? 'launched' : 'failed',
+          channel: res.channel,
+          detail: res.error,
+          timestamp: Date.now(),
+        });
+        setActionLogs(logs);
+        return res.ok
+          ? `Ji, ${stream} volume ${res.percent ?? intent.volumePercent ?? ''}% par set ho gaya hai.`
+          : res.error || 'Device volume change nahi ho saka.';
+      }
+      if (intent.type === 'maps_navigation') {
+        const dest = (intent.mapsDestination || '').trim();
+        const mode = intent.mapsMode || (dest ? 'navigate' : 'search');
+        const res = await openGoogleMapsNavigation({ destination: dest, mode });
+        const logs = saveStoredMobileActionLog({
+          id: `log-${Date.now()}`,
+          type: 'maps_navigation',
+          target: dest || 'Google Maps',
+          summary: dest ? `Maps ${mode}: ${dest}` : 'Open Google Maps',
+          outcome: res.ok ? 'launched' : 'failed',
+          channel: res.channel,
+          detail: res.error,
+          timestamp: Date.now(),
+        });
+        setActionLogs(logs);
+        if (res.ok) {
+          return res.channel === 'capacitor-android'
+            ? dest
+              ? `Ji, maine "${dest}" ke liye Google Maps navigation start kar di hai.`
+              : 'Ji, maine Google Maps open kar diya hai.'
+            : `Browser preview mein native Google Maps app nahi khulti, is liye maine Google Maps web link${dest ? ` ("${dest}")` : ''} open kiya hai.`;
+        }
+        return res.error || 'Google Maps open nahi ho saka.';
+      }
+      if (intent.type === 'device_setting') {
+        const key = intent.settingKey || 'general';
+        const res = await executeOpenDeviceSetting(key);
+        const logs = saveStoredMobileActionLog({
+          id: `log-${Date.now()}`,
+          type: 'device_setting',
+          target: key,
+          summary: `Open ${key} settings`,
+          outcome: res.ok ? 'launched' : 'failed',
+          channel: res.channel,
+          detail: res.error,
+          timestamp: Date.now(),
+        });
+        setActionLogs(logs);
+        return res.ok
+          ? `Ji, maine ${key} settings open kar di hain.`
+          : res.error || `${key} settings open nahi ho sakin.`;
+      }
+      setPendingMobileAction(intent);
+      if (intent.type === 'read_notifications') {
+        return 'Maine notifications panel khol diya hai. Permission allow karke notifications dekh lein.';
+      }
+      return 'Maine confirmation screen khol di hai.';
+    },
+    []
+  );
+
+  const handleAssistantCommandTurnRef = useRef(handleAssistantCommandTurn);
+  useEffect(() => {
+    handleAssistantCommandTurnRef.current = handleAssistantCommandTurn;
+  }, [handleAssistantCommandTurn]);
+
+  // Permissions, Quick Contacts, Mobile Actions & Opt-In Wake Word Handlers
+  const handleUpdatePermissionConsent = useCallback(
+    (key: PermissionKey, granted: boolean) => {
+      setPermissionConsent(key, granted);
+      setPermissionConsents((prev) => {
+        const next = { ...prev, [key]: granted };
+        saveStoredPermissionConsents(next);
+        return next;
+      });
+      if (!granted && key === 'microphone' && profile.wakeWordConfig?.enabled) {
+        const baseWake = profile.wakeWordConfig || DEFAULT_WAKE_WORD_CONFIG;
+        handleUpdateProfile({
+          ...profile,
+          wakeWordConfig: { ...baseWake, enabled: false },
+        });
+      }
+    },
+    [profile, handleUpdateProfile]
+  );
+
+  const handleSaveQuickContact = useCallback((contact: QuickContact) => {
+    setQuickContacts((prev) => {
+      const normPhone = contact.phone.replace(/\s+/g, '');
+      const filtered = prev.filter(
+        (c) => c.id !== contact.id && c.phone.replace(/\s+/g, '') !== normPhone
+      );
+      const next = [contact, ...filtered];
+      saveStoredQuickContacts(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteQuickContact = useCallback((id: string) => {
+    setQuickContacts((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      saveStoredQuickContacts(next);
+      return next;
+    });
+  }, []);
+
+  const handleLogMobileAction = useCallback((log: MobileActionLog) => {
+    const next = saveStoredMobileActionLog(log);
+    setActionLogs(next);
+  }, []);
+
+  const handleUpdateMobileActionLog = useCallback((id: string, patch: Partial<MobileActionLog>) => {
+    const next = updateStoredMobileActionLog(id, patch);
+    setActionLogs(next);
+  }, []);
+
+  const handleTriggerMobileAction = useCallback((type: MobileActionType) => {
+    const permissionMap: Record<MobileActionType, PermissionKey> = {
+      whatsapp: 'contacts',
+      call: 'phone_calls',
+      open_app: 'app_launcher',
+      device_setting: 'app_launcher',
+      read_notifications: 'notifications_read',
+      flashlight: 'app_launcher',
+      volume: 'app_launcher',
+      maps_navigation: 'app_launcher',
+    };
+    setPendingMobileAction({
+      id: `act-${Date.now()}`,
+      type,
+      originalQuery: `Quick action: ${type}`,
+      settingKey: type === 'device_setting' ? 'general' : undefined,
+      permissionRequired: permissionMap[type],
+      createdAt: Date.now(),
+    });
+  }, []);
+
+  const handleChangeWakeWordConfig = useCallback(
+    async (next: WakeWordConfig) => {
+      if (next.enabled && !permissionConsents.microphone) {
+        const micRes = await requestMicrophonePermission();
+        handleUpdatePermissionConsent('microphone', micRes.granted);
+        if (!micRes.granted) return;
+      }
+      handleUpdateProfile({
+        ...profile,
+        wakeWordConfig: next,
+      });
+    },
+    [permissionConsents.microphone, handleUpdatePermissionConsent, handleUpdateProfile, profile]
+  );
+
+  const startLiveListenRef = useRef(handleStartLiveListen);
+  useEffect(() => {
+    startLiveListenRef.current = handleStartLiveListen;
+  }, [handleStartLiveListen]);
+
+  // Opt-In Wake-Word Lifecycle Manager (disabled by default until mic granted + user enables)
+  useEffect(() => {
+    const wakeCfg = profile.wakeWordConfig || DEFAULT_WAKE_WORD_CONFIG;
+    const isWakeActive = Boolean(wakeCfg.enabled && permissionConsents.microphone);
+
+    if (!isWakeActive) {
+      if (wakeWordManagerRef.current) {
+        wakeWordManagerRef.current.stop();
+        wakeWordManagerRef.current = null;
+      }
+      setWakeWordStatus('idle');
+      return;
+    }
+
+    const effectiveConfig: WakeWordConfig = { ...wakeCfg, enabled: true };
+
+    if (!wakeWordManagerRef.current) {
+      const manager = new WakeWordManager({
+        config: effectiveConfig,
+        language: profile.language,
+        isBusy: () =>
+          voiceStateRef.current !== 'IDLE' ||
+          isGeneratingRef.current ||
+          ttsEngine.isSpeaking(),
+        onStatusChange: (status) => setWakeWordStatus(status),
+        onWake: (_phrase, _transcript, trailingCommand) => {
+          const cmd = (trailingCommand || '').trim();
+          if (effectiveConfig.autoConnectLive !== false) {
+            ttsEngine.unlockAudio();
+            if (cmd) {
+              void voiceSystemRef.current?.processDirectCommand(cmd);
+            } else {
+              void startLiveListenRef.current();
+            }
+          } else if (cmd) {
+            void handleAssistantCommandTurnRef.current(cmd).then((reply) => {
+              if (reply) {
+                setVoiceTranscript(cmd);
+                setVoiceReply(reply);
+              }
+            });
+          }
+        },
+      });
+      wakeWordManagerRef.current = manager;
+      manager.start();
+    } else {
+      wakeWordManagerRef.current.updateOptions({
+        config: effectiveConfig,
+        language: profile.language,
+      });
+    }
+  }, [profile.wakeWordConfig, profile.language, permissionConsents.microphone, navigateTo]);
+
+  useEffect(() => {
+    if (
+      voiceState === 'IDLE' &&
+      profile.wakeWordConfig?.enabled &&
+      permissionConsents.microphone
+    ) {
+      wakeWordManagerRef.current?.resume();
+    }
+  }, [voiceState, profile.wakeWordConfig?.enabled, permissionConsents.microphone]);
+
+  useEffect(() => {
+    return () => {
+      wakeWordManagerRef.current?.stop();
+      wakeWordManagerRef.current = null;
+    };
+  }, []);
 
   // Chat Operations
   const handleStartNewChat = useCallback(
@@ -755,9 +2164,24 @@ const App: React.FC = () => {
       const langHint = wantsEnglish
         ? ' Provide this response in clear English as explicitly requested.'
         : '';
-      const turnSystemInstruction = turnMood
-        ? withPermanentFemalePersona(buildSystemInstruction(profile, turnMood)) + langHint
-        : fullSystemInstruction + langHint;
+      const useCompactFastPrompt =
+        !isThinkingMode &&
+        profile.responseLength !== 'detailed' &&
+        profile.promptRefinerMode !== 'detailed';
+      const presetOption = getMoodPresetOption(turnMood ?? profile.pinnedMood);
+      const turnTemperature = presetOption.responseTemperature;
+      const turnSystemInstruction =
+        (turnMood
+          ? withPermanentFemalePersona(
+              buildSystemInstruction(
+                profile,
+                turnMood,
+                useCompactFastPrompt ? { compact: true, mode: 'chat' } : undefined
+              )
+            )
+          : useCompactFastPrompt
+          ? compactChatSystemInstruction
+          : fullSystemInstruction) + langHint;
 
       if (activeAtt?.kind === 'document' && activeAtt.textContent) {
         const docAnswer = await analyzeDocument({
@@ -780,6 +2204,7 @@ const App: React.FC = () => {
           systemInstruction: turnSystemInstruction,
           isThinkingMode,
           useSearch,
+          temperature: turnTemperature,
           abortSignal: signal,
         });
         return {
@@ -788,10 +2213,8 @@ const App: React.FC = () => {
         };
       }
 
-      const contents: any[] = historyBeforeTurn.slice(-10).map((m) => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.text }],
-      }));
+      const maxHistoryCount = profile.responseLength === 'short' ? 4 : 6;
+      const contents: any[] = trimConversationHistory(historyBeforeTurn, maxHistoryCount, 700);
       contents.push({
         role: 'user',
         parts: [{ text: promptText }],
@@ -803,6 +2226,7 @@ const App: React.FC = () => {
           systemInstruction: turnSystemInstruction,
           isThinkingMode,
           useSearch,
+          temperature: turnTemperature,
           abortSignal: signal,
           onChunk: (accumulated) => {
             setStreamingText(accumulated);
@@ -831,6 +2255,7 @@ const App: React.FC = () => {
           systemInstruction: turnSystemInstruction,
           isThinkingMode,
           useSearch,
+          temperature: turnTemperature,
           abortSignal: signal,
         });
         return {
@@ -839,16 +2264,16 @@ const App: React.FC = () => {
         };
       }
     },
-    [profile, fullSystemInstruction, isThinkingMode, useSearch]
+    [profile, compactChatSystemInstruction, fullSystemInstruction, isThinkingMode, useSearch]
   );
 
   const handleSendMessage = useCallback(
-    async (overrideText?: string) => {
+    async (overrideText?: string, forcedConvId?: string) => {
       const userMsgText = (typeof overrideText === 'string' ? overrideText : draftText).trim();
       const currentAtt = attachment;
       if ((!userMsgText && !currentAtt) || isGenerating) return;
 
-      let targetConvId = activeConversationId;
+      let targetConvId = forcedConvId ?? activeConversationId;
       if (!profile.temporaryChat && !targetConvId) {
         targetConvId = `conv-${Date.now()}`;
         const fresh: Conversation = {
@@ -868,6 +2293,59 @@ const App: React.FC = () => {
       setStreamingText('');
 
       if (!currentAtt && userMsgText) {
+        const isFollowUpWhatsApp = pendingMobileActionRef.current?.type === 'whatsapp';
+        const commandReply = await handleAssistantCommandTurn(userMsgText);
+        if (commandReply) {
+          appendMessagesToConversation(
+            [
+              { id: `${Date.now()}-u`, role: 'user', text: userMsgText, timestamp: Date.now() },
+              { id: `${Date.now()}-a`, role: 'assistant', text: commandReply, timestamp: Date.now() },
+            ],
+            targetConvId
+          );
+          if (profile.autoSpeak || isFollowUpWhatsApp) {
+            ttsEngine.unlockAudio();
+            void ttsEngine.speak(commandReply, {
+              language: profile.language,
+              voice: normalizeFemaleVoiceName(profile.voice || 'Kore'),
+              rate: profile.speechRate || 1.0,
+              pitch: profile.voicePitch || 1.05,
+            });
+          }
+          return;
+        }
+
+        const parsedRem = parseReminderCommand(userMsgText);
+        if (parsedRem.isReminderIntent) {
+          if (parsedRem.reminder) {
+            scheduleNewReminder(
+              parsedRem.reminder.title,
+              parsedRem.reminder.date,
+              parsedRem.reminder.time
+            );
+            const reply = `Ji bilkul! Maine "${parsedRem.reminder.title}" ka reminder ${formatAlarmTime12h(parsedRem.reminder.time)} (${formatAlarmDateLabel(parsedRem.reminder.date)}) ke liye set kar diya hai.`;
+            appendMessagesToConversation(
+              [
+                { id: `${Date.now()}-u`, role: 'user', text: userMsgText, timestamp: Date.now() },
+                { id: `${Date.now()}-a`, role: 'assistant', text: reply, timestamp: Date.now() },
+              ],
+              targetConvId
+            );
+            return;
+          } else if (parsedRem.missingTime) {
+            const askReply =
+              'Zaroor! Barah-e-karam reminder ka time batayein, jaise "6:00 PM" ya "15 minutes".';
+            appendMessagesToConversation(
+              [
+                { id: `${Date.now()}-u`, role: 'user', text: userMsgText, timestamp: Date.now() },
+                { id: `${Date.now()}-a`, role: 'assistant', text: askReply, timestamp: Date.now() },
+              ],
+              targetConvId
+            );
+            return;
+          }
+        }
+
         const parsedAlarm = parseAlarmCommand(userMsgText);
         if (parsedAlarm.isAlarmIntent) {
           if (parsedAlarm.alarm) {
@@ -952,7 +2430,10 @@ const App: React.FC = () => {
         recentMessages: priorHistory.slice(-4),
         currentMood: activeMoodRef.current,
       });
-      setActiveMood(detectedSentiment.mood);
+      const effectiveTurnMood = pinnedMoodRef.current || detectedSentiment.mood;
+      if (!pinnedMoodRef.current) {
+        setActiveMood(detectedSentiment.mood);
+      }
 
       appendMessagesToConversation([userMessage], targetConvId);
       setIsGenerating(true);
@@ -966,7 +2447,7 @@ const App: React.FC = () => {
           priorHistory,
           currentAtt,
           controller.signal,
-          detectedSentiment.mood
+          effectiveTurnMood
         );
         if (!controller.signal.aborted) {
           const msgId = `${Date.now()}-a`;
@@ -1017,10 +2498,12 @@ const App: React.FC = () => {
       profile.speechRate,
       profile.voicePitch,
       scheduleNewAlarm,
+      scheduleNewReminder,
       appendMessagesToConversation,
       handleThemeChange,
       activeMessages,
       runAssistantTurn,
+      handleAssistantCommandTurn,
     ]
   );
 
@@ -1071,13 +2554,16 @@ const App: React.FC = () => {
           recentMessages: truncated.slice(-4, -1),
           currentMood: activeMoodRef.current,
         });
-        setActiveMood(sent.mood);
+        const effectiveEditMood = pinnedMoodRef.current || sent.mood;
+        if (!pinnedMoodRef.current) {
+          setActiveMood(sent.mood);
+        }
         const res = await runAssistantTurn(
           newText,
           truncated.slice(0, -1),
           null,
           controller.signal,
-          sent.mood
+          effectiveEditMood
         );
         if (!controller.signal.aborted) {
           appendMessagesToConversation(
@@ -1152,13 +2638,16 @@ const App: React.FC = () => {
           recentMessages: historyBefore.slice(-3),
           currentMood: activeMoodRef.current,
         });
-        setActiveMood(sent.mood);
+        const effectiveRegenMood = pinnedMoodRef.current || sent.mood;
+        if (!pinnedMoodRef.current) {
+          setActiveMood(sent.mood);
+        }
         const res = await runAssistantTurn(
           userPrompt,
           historyBefore,
           null,
           controller.signal,
-          sent.mood
+          effectiveRegenMood
         );
         if (!controller.signal.aborted) {
           appendMessagesToConversation(
@@ -1291,6 +2780,55 @@ const App: React.FC = () => {
     setActiveConvIdState(null);
   }, []);
 
+  const handleSubmitHomePrompt = useCallback(
+    async (rawText: string) => {
+      const prompt = rawText.trim();
+      if (!prompt) return;
+
+      const commandReply = await handleAssistantCommandTurn(prompt);
+      if (commandReply) {
+        setVoiceTranscript(prompt);
+        setVoiceReply(commandReply);
+        ttsEngine.unlockAudio();
+        void ttsEngine.speak(commandReply, {
+          language: profile.language,
+          voice: normalizeFemaleVoiceName(profile.voice || 'Kore'),
+          rate: profile.speechRate || 1.0,
+          pitch: profile.voicePitch || 1.05,
+        });
+        return;
+      }
+
+      let freshConvId: string | undefined;
+      if (!profile.temporaryChat) {
+        freshConvId = `conv-${Date.now()}`;
+        const fresh: Conversation = {
+          id: freshConvId,
+          title: prompt.slice(0, 46) || 'New Chat',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          messages: [],
+        };
+        setConversations((prev) => [fresh, ...prev]);
+        setActiveConvIdState(freshConvId);
+      } else {
+        setTempMessages([]);
+      }
+      navigateTo('chat');
+      void handleSendMessage(prompt, freshConvId);
+    },
+    [
+      profile.temporaryChat,
+      profile.language,
+      profile.voice,
+      profile.speechRate,
+      profile.voicePitch,
+      navigateTo,
+      handleSendMessage,
+      handleAssistantCommandTurn,
+    ]
+  );
+
   const handleDeleteAllUserData = useCallback(() => {
     clearAllUserData();
     setProfile(DEFAULT_PROFILE);
@@ -1300,26 +2838,16 @@ const App: React.FC = () => {
     setActiveConvIdState(null);
     setNotes(getStoredNotes());
     setTasks(getStoredTasks());
+    setReminders(getStoredReminders());
     setAlarms([]);
     setIsLocked(false);
     setPortraitSelection('auto');
-  }, []);
-
-  // Home 6 Smart Suggestions
-  const handleHomeSuggestion = useCallback(
-    (kind: 'ask' | 'translate' | 'write' | 'explain' | 'help' | 'tech') => {
-      const promptMap: Record<typeof kind, string> = {
-        ask: '',
-        translate: 'Is text ko natural Urdu aur English mein translate karein:\n',
-        write: 'Mere liye ek clear aur polite text likh dein:\n',
-        explain: 'Is cheez ko bilkul simple alfaz aur misalon se samjhayein:\n',
-        help: 'Mujhe is kaam mein step-by-step madad chahiye:\n',
-        tech: 'Technology aur mobile/coding ke is sawal mein madad karein:\n',
-      };
-      handleStartNewChat(promptMap[kind], kind === 'tech');
-    },
-    [handleStartNewChat]
-  );
+    setPermissionConsents({ ...DEFAULT_PERMISSION_CONSENTS });
+    setQuickContacts([]);
+    setActionLogs([]);
+    setWakeWordStatus('idle');
+    handleThemeChange(DEFAULT_THEME, false);
+  }, [handleThemeChange]);
 
   const openHistorySection = useCallback(
     (tab: HistoryFilterTab) => {
@@ -1337,6 +2865,10 @@ const App: React.FC = () => {
     [navigateTo]
   );
 
+  const openSmartControl = useCallback(() => {
+    navigateTo('smart-control');
+  }, [navigateTo]);
+
   const homePortraitUrl = profile.avatarUrl || activePortraitPhoto.url;
   const recentChats = useMemo(
     () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6),
@@ -1344,7 +2876,8 @@ const App: React.FC = () => {
   );
   const activeAlarmsCount = useMemo(() => alarms.filter((a) => a.enabled).length, [alarms]);
   const pendingTasksCount = useMemo(() => tasks.filter((t) => !t.completed).length, [tasks]);
-  const totalNotifCount = activeAlarmsCount + pendingTasksCount;
+  const pendingRemindersCount = useMemo(() => reminders.filter((r) => !r.completed).length, [reminders]);
+  const totalNotifCount = activeAlarmsCount + pendingTasksCount + pendingRemindersCount;
 
   const isVoiceActive =
     voiceState === 'LISTENING' ||
@@ -1359,9 +2892,9 @@ const App: React.FC = () => {
   }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'chat', label: 'Chat', icon: MessageSquare },
-    { id: 'live-listen', label: 'Listen', icon: AudioLines },
     { id: 'explore', label: 'Explore', icon: Compass },
     { id: 'history', label: 'History', icon: History },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   const renderDrawerContent = (isDesktop: boolean) => (
@@ -1445,7 +2978,20 @@ const App: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => navigateTo('live-listen')}
+            onClick={openSmartControl}
+            className={`w-full min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
+              activeRoute === 'smart-control'
+                ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)] border border-sky-400/30'
+                : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60'
+            }`}
+          >
+            <Smartphone className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Smart Control</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleStartLiveListen()}
             className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
               activeRoute === 'live-listen'
                 ? 'bg-[var(--urfi-card)] text-[var(--urfi-text)]'
@@ -1551,6 +3097,15 @@ const App: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => openSettingsSection('permissions')}
+            className="w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)] hover:bg-[var(--urfi-card)]/60 transition-colors cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
+            <span>Permissions &amp; Bridge</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => openSettingsSection('appearance')}
             className={`w-full min-h-[40px] px-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-3 transition-colors cursor-pointer ${
               activeRoute === 'settings'
@@ -1582,24 +3137,22 @@ const App: React.FC = () => {
         </div>
       </div>
 
-      {/* Drawer Footer Profile Card */}
+      {/* Drawer Footer Account Pill (avatar-free minimal style) */}
       <div className="p-2.5 border-t border-[var(--urfi-border-subtle)] shrink-0">
         <button
           type="button"
           onClick={() => openSettingsSection('profile')}
           className="w-full p-2 rounded-xl hover:bg-[var(--urfi-card)] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
         >
-          <img
-            src={homePortraitUrl}
-            alt={profile.name || 'Ilyas'}
-            className="w-8 h-8 rounded-full object-cover object-[50%_18%] border border-[var(--urfi-border)] shrink-0"
-          />
+          <div className="w-8 h-8 rounded-full bg-[var(--urfi-accent-soft)] border border-[var(--urfi-accent)]/40 flex items-center justify-center text-xs font-semibold text-[var(--urfi-accent)] shrink-0">
+            {(profile.name || 'U').slice(0, 1).toUpperCase()}
+          </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-[var(--urfi-text)] truncate">
-              {profile.name || 'Ilyas'}
+              {profile.name || 'Profile'}
             </p>
             <p className="text-[11px] text-[var(--urfi-text-muted)] truncate">
-              {profile.nickname || 'Khan'} · Personal Assistant
+              URFI Personal Assistant
             </p>
           </div>
         </button>
@@ -1611,7 +3164,10 @@ const App: React.FC = () => {
     <div
       className="fixed inset-0 h-[100dvh] flex overflow-hidden transition-colors duration-200"
       style={{
-        backgroundColor: 'var(--urfi-bg, #0B132B)',
+        backgroundColor:
+          activeRoute === 'live-listen' || activeRoute === 'smart-control'
+            ? '#000000'
+            : 'var(--urfi-bg, #0B132B)',
         color: 'var(--urfi-text, #FFFFFF)',
       }}
     >
@@ -1625,14 +3181,14 @@ const App: React.FC = () => {
       )}
 
       {/* Desktop Persistent Collapsible Sidebar (#171717) */}
-      {desktopSidebarOpen && (
+      {desktopSidebarOpen && activeRoute !== 'live-listen' && (
         <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-[var(--urfi-border-subtle)] bg-[var(--urfi-surface)]">
           {renderDrawerContent(true)}
         </aside>
       )}
 
       {/* Mobile / Tablet Slide-Over Navigation Drawer */}
-      {mobileDrawerOpen && (
+      {mobileDrawerOpen && activeRoute !== 'live-listen' && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
             className="fixed inset-0 bg-black/65"
@@ -1647,8 +3203,15 @@ const App: React.FC = () => {
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        {/* Clean Top Header */}
-        <header className="h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-3 border-b border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)] pt-safe z-30">
+        {/* Minimal OLED Header (hidden in full-screen Live Voice Mode) */}
+        {activeRoute !== 'live-listen' && (
+        <header
+          className={`h-14 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-3 pt-safe z-30 ${
+            activeRoute === 'home'
+              ? 'bg-black/80 backdrop-blur-md border-b border-white/[0.04]'
+              : 'border-b border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)]'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1676,15 +3239,29 @@ const App: React.FC = () => {
               onClick={() => navigateTo('home')}
               className="flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
-              <Logo size={30} theme={currentTheme} className="shrink-0" />
+              <Logo size={28} theme={currentTheme} className="shrink-0" />
               <span className="text-sm sm:text-base font-semibold tracking-wide text-[var(--urfi-text)]">
                 URFI <span className="text-[var(--urfi-accent)]">AI</span>
               </span>
             </button>
           </div>
 
-          {/* Right Header Controls: Notification Bell, Settings Shortcut, User Avatar */}
-          <div className="flex items-center gap-1.5 shrink-0 relative">
+          {/* Right Header Controls */}
+          <div className="flex items-center gap-1 shrink-0 relative">
+            <button
+              type="button"
+              onClick={openSmartControl}
+              className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                activeRoute === 'smart-control'
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                  : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-accent)] hover:bg-[var(--urfi-card)]'
+              }`}
+              title="Smart Control"
+              aria-label="Smart Control"
+            >
+              <Smartphone className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={() => setNotifPopoverOpen((v) => !v)}
@@ -1694,7 +3271,7 @@ const App: React.FC = () => {
             >
               <Bell className="w-4 h-4" />
               {totalNotifCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--urfi-accent)]" />
+                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[var(--urfi-accent)]" />
               )}
             </button>
 
@@ -1727,6 +3304,21 @@ const App: React.FC = () => {
                       <span>Active Alarms</span>
                     </span>
                     <span className="font-mono text-[var(--urfi-text-muted)]">{activeAlarmsCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifPopoverOpen(false);
+                      setTasksInitialTab('reminders');
+                      setIsTasksOpen(true);
+                    }}
+                    className="w-full p-2.5 rounded-xl bg-[var(--urfi-surface)] hover:bg-[var(--urfi-card-hover)] flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-[var(--urfi-text)]">
+                      <Bell className="w-4 h-4 text-[var(--urfi-accent)]" />
+                      <span>Active Reminders</span>
+                    </span>
+                    <span className="font-mono text-[var(--urfi-text-muted)]">{pendingRemindersCount}</span>
                   </button>
                   <button
                     type="button"
@@ -1770,29 +3362,18 @@ const App: React.FC = () => {
             >
               <Settings className="w-4 h-4" />
             </button>
-
-            <button
-              type="button"
-              onClick={() => openSettingsSection('profile')}
-              className="p-0.5 rounded-full border border-[var(--urfi-border)] hover:border-[var(--urfi-accent)] transition-colors cursor-pointer shrink-0"
-              title={`${profile.name || 'Ilyas'} — My Profile`}
-              aria-label="My Profile"
-            >
-              <img
-                src={homePortraitUrl}
-                alt={profile.name || 'Ilyas'}
-                className="w-8 h-8 rounded-full object-cover object-[50%_18%]"
-              />
-            </button>
           </div>
         </header>
+        )}
 
         {/* Offline Status Banner */}
-        <OfflineStatusBanner
-          isOnline={isOnline}
-          cachedCount={activeMessages.length}
-          onRetry={() => setIsOnline(navigator.onLine)}
-        />
+        {activeRoute !== 'live-listen' && (
+          <OfflineStatusBanner
+            isOnline={isOnline}
+            cachedCount={activeMessages.length}
+            onRetry={() => setIsOnline(navigator.onLine)}
+          />
+        )}
 
         {/* Alarm Scheduled Toast */}
         {alarmToast && (
@@ -1839,109 +3420,20 @@ const App: React.FC = () => {
         {/* Active View Area */}
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {activeRoute === 'home' && (
-            <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
-              <div className="max-w-3xl mx-auto flex flex-col items-center space-y-7">
-                {/* Compact Female AI Portrait + Welcome */}
-                <div className="flex flex-col items-center text-center space-y-4">
-                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border-2 border-[var(--urfi-accent)]/50 bg-[var(--urfi-card)] shadow-lg">
-                    <img
-                      src={activePortraitPhoto.url}
-                      alt="URFI Personal AI Companion"
-                      loading="eager"
-                      decoding="async"
-                      className="w-full h-full object-cover object-[50%_18%]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight text-[var(--urfi-text)]">
-                      Hello {profile.name || 'Ilyas'}!
-                    </h1>
-                    <p className="text-sm sm:text-base text-[var(--urfi-text-muted)]">
-                      Your intelligent Pakistani female AI companion.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Four Main Actions */}
-                <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                  <button
-                    id="new-chat-button"
-                    type="button"
-                    onClick={() => handleStartNewChat('')}
-                    className="min-h-[52px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 bg-[var(--urfi-accent)] hover:bg-[var(--urfi-accent-hover)] text-[var(--urfi-accent-contrast)] transition-colors active:scale-[0.98] cursor-pointer shadow-sm"
-                  >
-                    <MessageSquarePlus className="w-4 h-4 shrink-0" />
-                    <span>New Chat</span>
-                  </button>
-
-                  <button
-                    id="live-listen-button"
-                    type="button"
-                    onClick={handleOpenLiveListenPage}
-                    className={`min-h-[52px] px-4 py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 border transition-colors active:scale-[0.98] cursor-pointer ${
-                      isVoiceActive
-                        ? 'bg-[var(--urfi-accent-soft)] text-[var(--urfi-accent)] border-[var(--urfi-accent)]'
-                        : 'bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border-[var(--urfi-border)]'
-                    }`}
-                  >
-                    <AudioLines className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
-                    <span>{isVoiceActive ? 'Voice Call Live' : 'Live Listen'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('explore')}
-                    className="min-h-[52px] px-4 py-3 rounded-2xl font-medium text-sm flex items-center justify-center gap-2 bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border border-[var(--urfi-border)] transition-colors cursor-pointer"
-                  >
-                    <Compass className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
-                    <span>Explore AI</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openHistorySection('all')}
-                    className="min-h-[52px] px-4 py-3 rounded-2xl font-medium text-sm flex items-center justify-center gap-2 bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] text-[var(--urfi-text)] border border-[var(--urfi-border)] transition-colors cursor-pointer"
-                  >
-                    <History className="w-4 h-4 shrink-0 text-[var(--urfi-accent)]" />
-                    <span>Chat History</span>
-                  </button>
-                </div>
-
-                {/* Six Smart Suggestions */}
-                <div className="w-full space-y-2.5">
-                  <p className="text-xs font-medium text-[var(--urfi-text-muted)]">
-                    Smart Suggestions
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {(
-                      [
-                        { id: 'ask', title: 'Ask Anything', icon: Compass },
-                        { id: 'translate', title: 'Translate Text', icon: Languages },
-                        { id: 'write', title: 'Write Something', icon: PenLine },
-                        { id: 'explain', title: 'Explain Anything', icon: BookOpen },
-                        { id: 'help', title: 'Help Me', icon: Sparkles },
-                        { id: 'tech', title: 'Technology', icon: Cpu },
-                      ] as const
-                    ).map((card) => {
-                      const Icon = card.icon;
-                      return (
-                        <button
-                          key={card.id}
-                          type="button"
-                          onClick={() => handleHomeSuggestion(card.id)}
-                          className="min-h-[72px] p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left flex flex-col justify-between gap-2 transition-colors active:scale-[0.98] cursor-pointer"
-                        >
-                          <Icon className="w-4 h-4 text-[var(--urfi-accent)] shrink-0" />
-                          <span className="text-xs sm:text-sm font-medium text-[var(--urfi-text)] leading-snug">
-                            {card.title}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </main>
+            <HomeView
+              profile={profile}
+              voiceState={voiceState}
+              audioLevel={voiceAudioLevel}
+              getMicFrequencyData={getMicFrequencyData}
+              transcript={voiceTranscript}
+              reply={voiceReply}
+              voiceError={voiceError}
+              activeMood={activeMood}
+              onSelectMoodPreset={handleSelectMoodPreset}
+              onToggleVoiceOrb={() => void handleToggleHomeVoiceOrb()}
+              onClearVoiceError={() => setVoiceError(null)}
+              onSubmitHomePrompt={(text) => void handleSubmitHomePrompt(text)}
+            />
           )}
 
           {activeRoute === 'chat' && (
@@ -1963,7 +3455,7 @@ const App: React.FC = () => {
               isThinkingMode={isThinkingMode}
               onToggleThinking={() => setIsThinkingMode((v) => !v)}
               voiceState={voiceState}
-              onOpenLiveListen={handleOpenLiveListenPage}
+              onOpenLiveListen={() => void handleStartLiveListen()}
               onSendMessage={handleSendMessage}
               onStopGenerating={handleStopGenerating}
               onNewChat={() => handleStartNewChat('')}
@@ -1976,6 +3468,7 @@ const App: React.FC = () => {
               onToggleFavorite={handleToggleFavoriteAnswer}
               onQuickPrompt={(prompt) => handleSendMessage(prompt)}
               activeMood={activeMood}
+              onSelectMoodPreset={handleSelectMoodPreset}
             />
           )}
 
@@ -1998,6 +3491,8 @@ const App: React.FC = () => {
           {activeRoute === 'explore' && (
             <ExploreView
               profile={profile}
+              initialTool={exploreInitialTool}
+              onClearInitialTool={() => setExploreInitialTool(null)}
               onStartPromptInChat={(prompt, enableSearch) => handleStartNewChat(prompt, enableSearch)}
               onOpenTasks={(tab) => {
                 setTasksInitialTab(tab);
@@ -2005,12 +3500,57 @@ const App: React.FC = () => {
               }}
               onOpenNotes={() => setIsNotesOpen(true)}
               onOpenDrive={() => setIsDriveOpen(true)}
+              contacts={quickContacts}
+              alarms={alarms}
+              reminders={reminders}
+              permissionConsents={permissionConsents}
+              actionLogs={actionLogs}
+              onUpdatePermissionConsent={handleUpdatePermissionConsent}
+              onSaveQuickContact={handleSaveQuickContact}
+              onLogAction={handleLogMobileAction}
+              onRequestActionModal={(act) => setPendingMobileAction(act)}
+              onScheduleAlarm={scheduleNewAlarm}
+              onScheduleReminder={scheduleNewReminder}
+              onSummarizeNotifications={(summaryPrompt) => void handleSubmitHomePrompt(summaryPrompt)}
+              onOpenSmartControl={openSmartControl}
             />
+          )}
+
+          {activeRoute === 'smart-control' && (
+            <div className="flex-1 overflow-y-auto bg-black px-4 sm:px-6 py-5">
+              <div className="max-w-5xl mx-auto">
+                <SmartControlDashboard
+                  contacts={quickContacts}
+                  alarms={alarms}
+                  reminders={reminders}
+                  permissionConsents={permissionConsents}
+                  actionLogs={actionLogs}
+                  onUpdatePermissionConsent={handleUpdatePermissionConsent}
+                  onSaveQuickContact={handleSaveQuickContact}
+                  onDeleteQuickContact={handleDeleteQuickContact}
+                  onLogAction={handleLogMobileAction}
+                  onRequestActionModal={(act) => setPendingMobileAction(act)}
+                  onScheduleAlarm={scheduleNewAlarm}
+                  onScheduleReminder={scheduleNewReminder}
+                  onAlarmsChange={handleAlarmsChange}
+                  onRemindersChange={handleRemindersChange}
+                  onOpenTasksModal={(tab) => {
+                    setTasksInitialTab(tab);
+                    setIsTasksOpen(true);
+                  }}
+                  onSummarizeNotifications={(summaryPrompt) =>
+                    void handleSubmitHomePrompt(summaryPrompt)
+                  }
+                />
+              </div>
+            </div>
           )}
 
           {activeRoute === 'settings' && (
             <SettingsPage
               profile={profile}
+              currentTheme={currentTheme}
+              onSelectTheme={(t) => handleThemeChange(t, true)}
               portraitSelection={portraitSelection}
               conversationsCount={conversations.length}
               initialSection={settingsInitialSection}
@@ -2024,6 +3564,15 @@ const App: React.FC = () => {
               tasks={tasks}
               onRestoreData={handleRestoreData}
               onOpenDriveModal={() => setIsDriveOpen(true)}
+              permissionConsents={permissionConsents}
+              onUpdatePermissionConsent={handleUpdatePermissionConsent}
+              quickContacts={quickContacts}
+              onSaveQuickContact={handleSaveQuickContact}
+              onDeleteQuickContact={handleDeleteQuickContact}
+              actionLogs={actionLogs}
+              onUpdateActionLog={handleUpdateMobileActionLog}
+              wakeWordStatus={wakeWordStatus}
+              onChangeWakeWordConfig={(next) => void handleChangeWakeWordConfig(next)}
             />
           )}
 
@@ -2033,7 +3582,11 @@ const App: React.FC = () => {
               userName={profile.name || 'Ilyas'}
               voiceState={voiceState}
               captureEngine={voiceCaptureEngine}
+              activeTransport={liveTransport}
+              liveTransportMode={profile.liveTransportMode || 'duplex-auto'}
+              audioRouteStatus={audioRouteStatus}
               audioLevel={voiceAudioLevel}
+              getMicFrequencyData={getMicFrequencyData}
               transcript={voiceTranscript}
               reply={voiceReply}
               liveTurns={liveTurns}
@@ -2043,6 +3596,7 @@ const App: React.FC = () => {
               continuousVoice={profile.handsFreeContinuous ?? true}
               activeMood={activeMood}
               selectedVoice={normalizeFemaleVoiceName(profile.voice || 'Kore')}
+              language={profile.language}
               onStart={handleStartLiveListen}
               onStop={handleStopLiveListen}
               onToggleMicMute={handleToggleMicMute}
@@ -2060,10 +3614,39 @@ const App: React.FC = () => {
                 setVoiceError(null);
                 void voiceSystemRef.current?.setCaptureEngine(engine);
               }}
+              onChangeLiveTransportMode={(mode: LiveTransportMode) => {
+                handleUpdateProfile({ ...profile, liveTransportMode: mode });
+                voiceSystemRef.current?.updateConfig({ liveTransportMode: mode });
+              }}
+              onOpenSoundSettings={() => {
+                void executeOpenDeviceSetting('sound');
+              }}
+              onChangeLanguage={(lang) => {
+                handleUpdateProfile({
+                  ...profile,
+                  language: lang,
+                  chatScriptMode: lang === 'ur' ? 'nastaliq' : 'roman',
+                });
+                voiceSystemRef.current?.updateConfig({ language: lang });
+              }}
+              onSelectVoice={(voiceName) => {
+                const safe = normalizeFemaleVoiceName(voiceName);
+                ttsEngine.setVoice(safe);
+                handleUpdateProfile({ ...profile, voice: safe });
+                voiceSystemRef.current?.updateConfig({ voiceName: safe });
+              }}
               onSendVoiceText={(text) => {
                 ttsEngine.unlockAudio();
                 setVoiceError(null);
                 void voiceSystemRef.current?.processDirectCommand(text);
+              }}
+              toolActivity={liveToolActivity}
+              cameraCommand={liveCameraCommand}
+              onSendLiveVideoFrame={(base64Jpeg) => {
+                voiceSystemRef.current?.sendLiveVideoFrame(base64Jpeg);
+              }}
+              onRegisterCameraFrameProvider={(provider) => {
+                voiceSystemRef.current?.setCameraFrameProvider(provider);
               }}
               onOpenChat={() => {
                 handleStopLiveListen();
@@ -2071,35 +3654,39 @@ const App: React.FC = () => {
               }}
               onBackHome={() => {
                 handleStopLiveListen();
-                navigateTo('home');
+                navigateTo(preLiveRouteRef.current || 'home');
               }}
             />
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar */}
-        <nav
-          aria-label="Primary Navigation"
-          className="md:hidden shrink-0 border-t border-[var(--urfi-border-subtle)] bg-[var(--urfi-header-bg)] grid grid-cols-5 pb-safe z-30"
-        >
-          {mobileNavItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeRoute === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTo(item.id)}
-                className={`min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  active ? 'text-[var(--urfi-accent)]' : 'text-[var(--urfi-text-muted)]'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[11px] font-medium leading-none">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Mobile Bottom Navigation Bar (OLED glass + subtle active pill) */}
+        {activeRoute !== 'live-listen' && (
+          <nav
+            aria-label="Primary Navigation"
+            className="md:hidden shrink-0 border-t border-white/[0.06] bg-black/95 backdrop-blur-xl grid grid-cols-5 px-1 py-1 pb-safe z-30"
+          >
+            {mobileNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeRoute === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTo(item.id)}
+                  className={`min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                    active
+                      ? 'text-[var(--urfi-accent)] bg-white/[0.06]'
+                      : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)]'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110' : ''}`} />
+                  <span className="text-[10px] font-medium leading-none">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
       {/* Preserved Workspace Modals */}
@@ -2117,10 +3704,10 @@ const App: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-sm font-semibold text-[var(--urfi-text)]">
-                    Tasks &amp; Alarms
+                    Tasks, Alarms &amp; Reminders
                   </h2>
                   <p className="text-xs text-[var(--urfi-text-muted)]">
-                    Daily tasks aur local alarms manage karein
+                    Daily tasks, local alarms aur reminders manage karein
                   </p>
                 </div>
               </div>
@@ -2135,10 +3722,13 @@ const App: React.FC = () => {
             </div>
             <div className="flex-1 overflow-y-auto p-3 sm:p-4 no-scrollbar">
               <TasksView
+                profile={profile}
                 tasks={tasks}
                 onTasksChange={handleTasksChange}
                 alarms={alarms}
                 onAlarmsChange={handleAlarmsChange}
+                reminders={reminders}
+                onRemindersChange={handleRemindersChange}
                 initialTab={tasksInitialTab}
                 onClose={() => setIsTasksOpen(false)}
               />
@@ -2221,6 +3811,27 @@ const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      <MobileActionModal
+        action={pendingMobileAction}
+        contacts={quickContacts}
+        permissionConsents={permissionConsents}
+        language={profile.language}
+        voice={normalizeFemaleVoiceName(profile.voice || 'Kore')}
+        onUpdateAction={(updated) => setPendingMobileAction(updated)}
+        onUpdatePermissionConsent={handleUpdatePermissionConsent}
+        onSaveQuickContact={handleSaveQuickContact}
+        onLogAction={handleLogMobileAction}
+        onUpdateActionLog={handleUpdateMobileActionLog}
+        onActionResultNotice={(noticeText) => {
+          setVoiceReply(noticeText);
+          appendMessagesToConversation([
+            { id: `${Date.now()}-ma`, role: 'assistant', text: noticeText, timestamp: Date.now() },
+          ]);
+        }}
+        onSummarizeNotifications={(summaryPrompt) => void handleSubmitHomePrompt(summaryPrompt)}
+        onClose={() => setPendingMobileAction(null)}
+      />
 
       <GoogleDriveModal
         isOpen={isDriveOpen}

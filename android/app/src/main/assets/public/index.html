@@ -2,11 +2,59 @@
 <html lang="en" class="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>JARVIS AI</title>
-    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@300;500&display=swap" rel="stylesheet">
-  <script type="module" crossorigin src="/assets/index-DHppOJnN.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-Ds3pTBn2.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <script>
+      // Initialize React Fast Refresh preamble stubs immediately
+      // This prevents race conditions where modules load before Vite's async preamble module evaluates
+      window.$RefreshReg$ = window.$RefreshReg$ || function() {};
+      window.$RefreshSig$ = window.$RefreshSig$ || function() { return function(type) { return type; }; };
+      window.__vite_plugin_react_preamble_installed__ = true;
+
+      (function() {
+        var isIgnored = function(msg) {
+          if (!msg) return false;
+          var str = typeof msg === 'string' ? msg : (msg.message || String(msg));
+          return str.indexOf('send was called before connect') !== -1 ||
+                 str.indexOf('failed to connect to websocket') !== -1 ||
+                 str.indexOf('[vite] connect') !== -1;
+        };
+        var origErr = console.error;
+        console.error = function() {
+          for (var i = 0; i < arguments.length; i++) {
+            if (isIgnored(arguments[i])) return;
+          }
+          return origErr.apply(console, arguments);
+        };
+        var origWarn = console.warn;
+        console.warn = function() {
+          for (var i = 0; i < arguments.length; i++) {
+            if (isIgnored(arguments[i])) return;
+          }
+          return origWarn.apply(console, arguments);
+        };
+        window.addEventListener('unhandledrejection', function(event) {
+          if (event && event.reason && isIgnored(event.reason)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        });
+        window.addEventListener('error', function(event) {
+          if (event && (isIgnored(event.message) || isIgnored(event.error))) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        });
+      })();
+    </script>
+    <title>URFI AI — Personal AI Assistant</title>
+    <meta name="description" content="URFI AI — Your intelligent, ChatGPT-inspired personal AI assistant for Urdu, Roman Urdu, English, Hindi, and Sindhi.">
+    <meta property="og:title" content="URFI AI — Personal AI Assistant">
+    <meta property="og:description" content="URFI AI — Your intelligent, ChatGPT-inspired personal AI assistant for Urdu, Roman Urdu, English, Hindi, and Sindhi.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script type="module" crossorigin src="/assets/index-C4h7LAp7.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BYbkp52V.css">
 </head>
 <body>
 <div id="root"></div>

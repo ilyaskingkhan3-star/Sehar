@@ -1,7 +1,11 @@
 export type UserLanguage = 'ur' | 'roman-ur' | 'en' | 'hi' | 'sd' | 'ps' | 'roman-ps';
 
 export type ThemeMode =
+  | 'deep-black-emerald'
   | 'navy-gold'
+  | 'chatgpt-pro'
+  | 'holographic-cyber'
+  | 'quantum-gold'
   | 'crimson-amber'
   | 'ilyas-cyber'
   | 'neural-aurora'
@@ -34,6 +38,9 @@ export type PromptRefinerMode = 'concise' | 'detailed';
 
 export type TTSEngineMode = 'auto' | 'gemini' | 'browser';
 
+export type LiveTransportMode = 'duplex-auto' | 'hd-turn';
+export type LiveActiveTransport = 'duplex-live' | 'hd-turn' | 'browser-fallback';
+
 export interface NotificationPreferences {
   alarms: boolean;
   reminders: boolean;
@@ -48,6 +55,8 @@ export interface TTSState {
   engineMode: 'idle' | 'gemini' | 'browser';
   voice: string;
   audioLevel: number;
+  playbackProgress?: number;
+  playbackDurationMs?: number;
 }
 
 export type SmartVoiceState =
@@ -75,12 +84,14 @@ export interface UserProfile {
   responseLength?: ResponseLength;
   smartResponse?: boolean;
   conversationStyle?: ConversationStyle;
+  pinnedMood?: UrfiMoodType | null;
   favoriteTopics: string[];
   speechRate?: number;
   voicePitch?: number;
   autoSpeak?: boolean;
   handsFreeContinuous?: boolean;
   ttsEngineMode?: TTSEngineMode;
+  liveTransportMode?: LiveTransportMode;
   chatScriptMode?: ChatScriptMode;
   promptRefinerMode?: PromptRefinerMode;
   agentMode?: boolean;
@@ -89,7 +100,109 @@ export interface UserProfile {
   temporaryChat?: boolean;
   notificationsEnabled?: boolean;
   notificationPrefs?: NotificationPreferences;
+  soundEffectsEnabled?: boolean;
   appLockEnabled?: boolean;
+  wakeWordConfig?: WakeWordConfig;
+}
+
+export type PermissionKey =
+  | 'microphone'
+  | 'contacts'
+  | 'notifications_read'
+  | 'notifications_post'
+  | 'phone_calls'
+  | 'app_launcher';
+
+export type PermissionRuntimeStatus =
+  | 'granted'
+  | 'prompt'
+  | 'denied'
+  | 'apk-required'
+  | 'unsupported';
+
+export type PermissionConsentMap = Record<PermissionKey, boolean>;
+
+export interface QuickContact {
+  id: string;
+  name: string;
+  phone: string;
+  alias?: string;
+  whatsappEnabled?: boolean;
+  source?: 'manual' | 'picker' | 'android';
+  updatedAt: number;
+}
+
+export interface InstalledMobileApp {
+  packageName: string;
+  label: string;
+  category?: string;
+}
+
+export type MobileActionType =
+  | 'whatsapp'
+  | 'call'
+  | 'open_app'
+  | 'device_setting'
+  | 'read_notifications'
+  | 'flashlight'
+  | 'volume'
+  | 'maps_navigation';
+
+export type WhatsAppWorkflowStep =
+  | 'awaiting_contact'
+  | 'awaiting_message'
+  | 'awaiting_confirmation';
+
+export type WhatsAppDeliveryPreference = 'auto' | 'cloud-api' | 'whatsapp-app';
+
+export interface PendingMobileAction {
+  id: string;
+  type: MobileActionType;
+  originalQuery: string;
+  recipientName?: string;
+  phoneNumber?: string;
+  messageBody?: string;
+  targetAppId?: string;
+  targetAppLabel?: string;
+  targetPackageName?: string;
+  settingKey?:
+    | 'wifi'
+    | 'bluetooth'
+    | 'sound'
+    | 'display'
+    | 'battery'
+    | 'location'
+    | 'storage'
+    | 'date_time'
+    | 'accessibility'
+    | 'apps'
+    | 'app_info'
+    | 'notification_access'
+    | 'general';
+  flashlightEnabled?: boolean;
+  volumeStream?: 'media' | 'ring' | 'alarm' | 'call';
+  volumePercent?: number;
+  volumeDirection?: 'up' | 'down' | 'mute';
+  mapsDestination?: string;
+  mapsMode?: 'search' | 'navigate';
+  matchedContacts?: QuickContact[];
+  workflowStep?: WhatsAppWorkflowStep;
+  preferredChannel?: WhatsAppDeliveryPreference;
+  permissionRequired: PermissionKey;
+  createdAt: number;
+}
+
+export interface MobileActionLog {
+  id: string;
+  type: MobileActionType;
+  target: string;
+  summary: string;
+  outcome: 'sent' | 'opened-tap-send' | 'launched' | 'cancelled' | 'failed';
+  channel: 'capacitor-android' | 'web-deep-link' | 'whatsapp-cloud-api' | 'in-app';
+  messageId?: string;
+  deliveryStatus?: 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'manual-pending';
+  detail?: string;
+  timestamp: number;
 }
 
 export interface GroundingSource {
@@ -241,7 +354,7 @@ export interface LiveState {
   error?: string;
 }
 
-export type PrimaryTab = 'home' | 'chat' | 'history' | 'explore' | 'settings';
+export type PrimaryTab = 'home' | 'chat' | 'smart-control' | 'history' | 'explore' | 'settings';
 
 export type ActiveView = 
   | 'home'
