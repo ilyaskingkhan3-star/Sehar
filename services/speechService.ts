@@ -88,7 +88,7 @@ export function isSpeaking(): boolean {
 const PITCH_STORAGE_KEY = 'urfi_voice_pitch';
 
 export function getStoredVoicePitch(): number {
-  if (typeof window === 'undefined') return 1.05;
+  if (typeof window === 'undefined') return 1.02;
   try {
     const val = localStorage.getItem(PITCH_STORAGE_KEY);
     if (val) {
@@ -98,7 +98,7 @@ export function getStoredVoicePitch(): number {
       }
     }
   } catch (e) {}
-  return 1.05;
+  return 1.02;
 }
 
 export function saveStoredVoicePitch(pitch: number): void {
@@ -112,7 +112,7 @@ export function speakText(
   text: string,
   language: UserLanguage = 'ur',
   voiceName?: string,
-  rate = 1.0,
+  rate = 0.94,
   pitchOrOnEnd?: number | (() => void),
   onEnd?: () => void
 ): void {

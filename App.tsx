@@ -45,7 +45,7 @@ import {
 import OfflineStatusBanner from './components/OfflineStatusBanner';
 import TasksView from './components/TasksView';
 import { NotesView } from './components/NotesView';
-import { GoogleDriveModal } from './components/GoogleDriveModal';
+import { MoodPresetChips } from './components/MoodPresetChips';
 import { SmartChatView, SmartChatAttachment } from './components/SmartChatView';
 import { HistoryView, HistoryFilterTab } from './components/HistoryView';
 import { LiveListenView, LiveConversationTurn } from './components/LiveListenView';
@@ -109,7 +109,6 @@ import {
   triggerReminderBrowserNotification,
 } from './services/alarmService';
 import { isAppLockEnabled } from './services/securityService';
-import { subscribeSilentCloudSync, syncCloudWorkspace } from './services/cloudSyncService';
 import { VoiceListeningSystem, VoiceCaptureEngine, LiveToolActivity } from './services/voiceListeningSystem';
 import { ttsEngine } from './services/ttsEngine';
 import { sfxEngine } from './services/soundEffectsService';
@@ -163,6 +162,7 @@ import {
   Settings,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Star,
   User,
   X,
@@ -272,7 +272,7 @@ const App: React.FC = () => {
     }
   });
   const [isNotesOpen, setIsNotesOpen] = useState(false);
-  const [isDriveOpen, setIsDriveOpen] = useState(false);
+  const [moodSheetOpen, setMoodSheetOpen] = useState(false);
 
   // Mobile Assistant, Permissions, Contacts & Opt-In Wake Word State
   const [permissionConsents, setPermissionConsents] = useState<PermissionConsentMap>(() =>
@@ -344,9 +344,9 @@ const App: React.FC = () => {
   }, [profile.soundEffectsEnabled]);
 
   useEffect(() => {
-    ttsEngine.setVoice(normalizeFemaleVoiceName(profile.voice || 'Kore'));
-    ttsEngine.setSpeechRate(profile.speechRate || 1.0);
-    ttsEngine.setVoicePitch(profile.voicePitch || 1.06);
+    ttsEngine.setVoice(normalizeFemaleVoiceName(profile.voice || 'Sulafat'));
+    ttsEngine.setSpeechRate(profile.speechRate || 0.94);
+    ttsEngine.setVoicePitch(profile.voicePitch || 1.02);
     ttsEngine.setEngineMode(profile.ttsEngineMode || 'auto');
   }, [profile.voice, profile.speechRate, profile.voicePitch, profile.ttsEngineMode]);
 
@@ -546,24 +546,21 @@ const App: React.FC = () => {
     [profile.temporaryChat, activeConversationId]
   );
 
-  // Tasks & Notes & Alarms handlers
+  // Tasks & Notes & Alarms handlers (local storage only)
   const handleTasksChange = useCallback((newTasks: Task[]) => {
     setTasks(newTasks);
     saveStoredTasks(newTasks);
-    syncCloudWorkspace({ tasks: newTasks });
   }, []);
 
   const handleNotesChange = useCallback((newNotes: Note[]) => {
     setNotes(newNotes);
     saveStoredNotes(newNotes);
-    syncCloudWorkspace({ notes: newNotes });
   }, []);
 
   const handleAlarmsChange = useCallback((newAlarms: Alarm[]) => {
     setAlarms(newAlarms);
     alarmsRef.current = newAlarms;
     saveStoredAlarms(newAlarms);
-    syncCloudWorkspace({ alarms: newAlarms });
   }, []);
 
   const handleRemindersChange = useCallback((newReminders: Reminder[]) => {
@@ -586,7 +583,6 @@ const App: React.FC = () => {
         const updated = [newAlarm, ...prev];
         alarmsRef.current = updated;
         saveStoredAlarms(updated);
-        syncCloudWorkspace({ alarms: updated });
         return updated;
       });
       if (profile.notificationsEnabled !== false && profile.notificationPrefs?.alarms !== false) {
@@ -717,34 +713,7 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Cloud workspace sync
-  useEffect(() => {
-    return subscribeSilentCloudSync((remote) => {
-      if (remote.notes.length > 0) {
-        setNotes((prev) => {
-          const merged = mergeNotes(prev, remote.notes);
-          saveStoredNotes(merged);
-          return merged;
-        });
-      }
-      if (remote.tasks.length > 0) {
-        setTasks((prev) => {
-          const merged = mergeTasks(prev, remote.tasks);
-          saveStoredTasks(merged);
-          return merged;
-        });
-      }
-      if (remote.alarms.length > 0) {
-        setAlarms((prev) => {
-          const seen = new Set(prev.map((a) => a.id));
-          const merged = [...prev, ...remote.alarms.filter((a) => !seen.has(a.id))];
-          alarmsRef.current = merged;
-          saveStoredAlarms(merged);
-          return merged;
-        });
-      }
-    });
-  }, []);
+  // Local-storage-only mode: cloud database sync removed.
 
   const handleRestoreData = useCallback(
     (incomingNotes: Note[], incomingTasks: Task[], mode: 'merge' | 'replace') => {
@@ -867,9 +836,9 @@ const App: React.FC = () => {
     const voiceSystem = new VoiceListeningSystem(
       {
         language: profile.language,
-        voiceName: normalizeFemaleVoiceName(profile.voice || 'Kore'),
-        speechRate: profile.speechRate || 1.0,
-        voicePitch: profile.voicePitch || 1.05,
+        voiceName: normalizeFemaleVoiceName(profile.voice || 'Sulafat'),
+        speechRate: profile.speechRate || 0.94,
+        voicePitch: profile.voicePitch || 1.02,
         wakeWordEnabled: false,
         wakeWordPhrase: 'Hey Urfi',
         handsFreeContinuous: profile.handsFreeContinuous ?? true,
@@ -1181,9 +1150,9 @@ const App: React.FC = () => {
   useEffect(() => {
     voiceSystemRef.current?.updateConfig({
       language: profile.language,
-      voiceName: normalizeFemaleVoiceName(profile.voice || 'Kore'),
-      speechRate: profile.speechRate || 1.0,
-      voicePitch: profile.voicePitch || 1.05,
+      voiceName: normalizeFemaleVoiceName(profile.voice || 'Sulafat'),
+      speechRate: profile.speechRate || 0.94,
+      voicePitch: profile.voicePitch || 1.02,
       handsFreeContinuous: profile.handsFreeContinuous ?? true,
       liveTransportMode: profile.liveTransportMode || 'duplex-auto',
     });
@@ -2307,9 +2276,9 @@ const App: React.FC = () => {
             ttsEngine.unlockAudio();
             void ttsEngine.speak(commandReply, {
               language: profile.language,
-              voice: normalizeFemaleVoiceName(profile.voice || 'Kore'),
-              rate: profile.speechRate || 1.0,
-              pitch: profile.voicePitch || 1.05,
+              voice: normalizeFemaleVoiceName(profile.voice || 'Sulafat'),
+              rate: profile.speechRate || 0.94,
+              pitch: profile.voicePitch || 1.02,
             });
           }
           return;
@@ -2392,14 +2361,13 @@ const App: React.FC = () => {
         }
 
         if (/^(open|show|kholo|launch)?\s*(my\s+)?google\s+drive(\s+kholo|\s+files)?$/i.test(userMsgText)) {
-          setIsDriveOpen(true);
           appendMessagesToConversation(
             [
               { id: `${Date.now()}-u`, role: 'user', text: userMsgText, timestamp: Date.now() },
               {
                 id: `${Date.now()}-a`,
                 role: 'assistant',
-                text: 'Ji bilkul! Main aap ka Google Drive workspace khol rahi hoon.',
+                text: 'Google Drive backup abhi hidden hai — URFI ab sirf aap ke device ki local storage use kar rahi hai.',
                 timestamp: Date.now(),
               },
             ],
@@ -2468,9 +2436,9 @@ const App: React.FC = () => {
             void ttsEngine.speak(result.text, {
               messageId: msgId,
               language: profile.language,
-              voice: normalizeFemaleVoiceName(profile.voice || 'Kore'),
-              rate: profile.speechRate || 1.0,
-              pitch: profile.voicePitch || 1.05,
+              voice: normalizeFemaleVoiceName(profile.voice || 'Sulafat'),
+              rate: profile.speechRate || 0.94,
+              pitch: profile.voicePitch || 1.02,
             });
           }
         }
@@ -2792,9 +2760,9 @@ const App: React.FC = () => {
         ttsEngine.unlockAudio();
         void ttsEngine.speak(commandReply, {
           language: profile.language,
-          voice: normalizeFemaleVoiceName(profile.voice || 'Kore'),
-          rate: profile.speechRate || 1.0,
-          pitch: profile.voicePitch || 1.05,
+          voice: normalizeFemaleVoiceName(profile.voice || 'Sulafat'),
+          rate: profile.speechRate || 0.94,
+          pitch: profile.voicePitch || 1.02,
         });
         return;
       }
@@ -3424,14 +3392,20 @@ const App: React.FC = () => {
               profile={profile}
               voiceState={voiceState}
               audioLevel={voiceAudioLevel}
+              micMuted={micMuted}
               getMicFrequencyData={getMicFrequencyData}
               transcript={voiceTranscript}
               reply={voiceReply}
               voiceError={voiceError}
               activeMood={activeMood}
+              actionLogs={actionLogs}
               onSelectMoodPreset={handleSelectMoodPreset}
               onToggleVoiceOrb={() => void handleToggleHomeVoiceOrb()}
+              onOpenLiveListen={() => void handleStartLiveListen()}
+              onOpenChats={() => navigateTo('chat')}
+              onToggleMicMute={handleToggleMicMute}
               onClearVoiceError={() => setVoiceError(null)}
+              onOpenSmartControl={openSmartControl}
               onSubmitHomePrompt={(text) => void handleSubmitHomePrompt(text)}
             />
           )}
@@ -3499,7 +3473,7 @@ const App: React.FC = () => {
                 setIsTasksOpen(true);
               }}
               onOpenNotes={() => setIsNotesOpen(true)}
-              onOpenDrive={() => setIsDriveOpen(true)}
+              onOpenDrive={() => {}}
               contacts={quickContacts}
               alarms={alarms}
               reminders={reminders}
@@ -3563,7 +3537,7 @@ const App: React.FC = () => {
               notes={notes}
               tasks={tasks}
               onRestoreData={handleRestoreData}
-              onOpenDriveModal={() => setIsDriveOpen(true)}
+              onOpenDriveModal={() => {}}
               permissionConsents={permissionConsents}
               onUpdatePermissionConsent={handleUpdatePermissionConsent}
               quickContacts={quickContacts}
@@ -3595,7 +3569,7 @@ const App: React.FC = () => {
               speakerMuted={speakerMuted}
               continuousVoice={profile.handsFreeContinuous ?? true}
               activeMood={activeMood}
-              selectedVoice={normalizeFemaleVoiceName(profile.voice || 'Kore')}
+              selectedVoice={normalizeFemaleVoiceName(profile.voice || 'Sulafat')}
               language={profile.language}
               onStart={handleStartLiveListen}
               onStop={handleStopLiveListen}
@@ -3660,32 +3634,126 @@ const App: React.FC = () => {
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar (OLED glass + subtle active pill) */}
+        {/* Mobile Bottom Navigation Bar: Left AI Mood · Center Live Listen · Right Chats */}
         {activeRoute !== 'live-listen' && (
-          <nav
-            aria-label="Primary Navigation"
-            className="md:hidden shrink-0 border-t border-white/[0.06] bg-black/95 backdrop-blur-xl grid grid-cols-5 px-1 py-1 pb-safe z-30"
-          >
-            {mobileNavItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeRoute === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigateTo(item.id)}
-                  className={`min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
-                    active
-                      ? 'text-[var(--urfi-accent)] bg-white/[0.06]'
-                      : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)]'
-                  }`}
-                >
-                  <Icon className={`w-5 h-5 transition-transform duration-200 ${active ? 'scale-110' : ''}`} />
-                  <span className="text-[10px] font-medium leading-none">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <div className="md:hidden shrink-0 relative z-30">
+            {moodSheetOpen && (
+              <div
+                data-testid="bottom-ai-mood-sheet"
+                className="mx-3 mb-2 rounded-2xl bg-[#0B0E17]/95 border border-violet-400/30 p-3 backdrop-blur-xl shadow-2xl space-y-2"
+              >
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold text-violet-200 inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+                    <span>AI Mood</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMoodSheetOpen(false)}
+                    className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                    aria-label="Close AI Mood"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <MoodPresetChips
+                  pinnedMood={profile.pinnedMood}
+                  activeMood={activeMood}
+                  onSelectPreset={(id) => {
+                    handleSelectMoodPreset(id);
+                    setMoodSheetOpen(false);
+                  }}
+                  variant="oled"
+                  testIdPrefix="nav-mood-chip"
+                />
+              </div>
+            )}
+
+            <nav
+              aria-label="Primary Navigation"
+              className="border-t border-white/[0.06] bg-black/95 backdrop-blur-xl grid grid-cols-5 items-center px-1 py-1 pb-safe"
+            >
+              <button
+                type="button"
+                data-testid="bottom-nav-home"
+                onClick={() => {
+                  setMoodSheetOpen(false);
+                  navigateTo('home');
+                }}
+                className={`min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                  activeRoute === 'home'
+                    ? 'text-[var(--urfi-accent)] bg-white/[0.06]'
+                    : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)]'
+                }`}
+              >
+                <Home className="w-5 h-5" />
+                <span className="text-[10px] font-medium leading-none">Home</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="bottom-nav-ai-mood"
+                aria-expanded={moodSheetOpen}
+                onClick={() => setMoodSheetOpen((v) => !v)}
+                className={`min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                  moodSheetOpen
+                    ? 'text-violet-300 bg-violet-500/15'
+                    : 'text-[var(--urfi-text-muted)] hover:text-violet-200'
+                }`}
+              >
+                <Sparkles className="w-5 h-5" />
+                <span className="text-[10px] font-medium leading-none">AI Mood</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="bottom-nav-live-listen"
+                onClick={() => {
+                  setMoodSheetOpen(false);
+                  void handleStartLiveListen();
+                }}
+                className="min-h-[54px] -mt-3 mx-1 rounded-2xl bg-gradient-to-tr from-blue-600 via-cyan-500 to-violet-500 text-white flex flex-col items-center justify-center gap-0.5 shadow-[0_0_20px_rgba(56,189,248,0.35)] border border-white/20 cursor-pointer"
+                aria-label="Open Live Listen"
+              >
+                <AudioLines className="w-5 h-5" />
+                <span className="text-[9px] font-bold leading-none">Live</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="bottom-nav-chats"
+                onClick={() => {
+                  setMoodSheetOpen(false);
+                  navigateTo('chat');
+                }}
+                className={`min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                  activeRoute === 'chat'
+                    ? 'text-[var(--urfi-accent)] bg-white/[0.06]'
+                    : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)]'
+                }`}
+              >
+                <MessageSquare className="w-5 h-5" />
+                <span className="text-[10px] font-medium leading-none">Chats</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="bottom-nav-settings"
+                onClick={() => {
+                  setMoodSheetOpen(false);
+                  navigateTo('settings');
+                }}
+                className={`min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-200 cursor-pointer ${
+                  activeRoute === 'settings'
+                    ? 'text-[var(--urfi-accent)] bg-white/[0.06]'
+                    : 'text-[var(--urfi-text-muted)] hover:text-[var(--urfi-text)]'
+                }`}
+              >
+                <Settings className="w-5 h-5" />
+                <span className="text-[10px] font-medium leading-none">Settings</span>
+              </button>
+            </nav>
+          </div>
         )}
       </div>
 
@@ -3817,7 +3885,7 @@ const App: React.FC = () => {
         contacts={quickContacts}
         permissionConsents={permissionConsents}
         language={profile.language}
-        voice={normalizeFemaleVoiceName(profile.voice || 'Kore')}
+        voice={normalizeFemaleVoiceName(profile.voice || 'Sulafat')}
         onUpdateAction={(updated) => setPendingMobileAction(updated)}
         onUpdatePermissionConsent={handleUpdatePermissionConsent}
         onSaveQuickContact={handleSaveQuickContact}
@@ -3831,23 +3899,6 @@ const App: React.FC = () => {
         }}
         onSummarizeNotifications={(summaryPrompt) => void handleSubmitHomePrompt(summaryPrompt)}
         onClose={() => setPendingMobileAction(null)}
-      />
-
-      <GoogleDriveModal
-        isOpen={isDriveOpen}
-        onClose={() => setIsDriveOpen(false)}
-        currentTheme={currentTheme}
-        notes={notes}
-        tasks={tasks}
-        alarms={alarms}
-        onRestoreBackup={handleRestoreData}
-        profile={profile}
-        onUrfiMessage={(userText, assistantText) =>
-          appendMessagesToConversation([
-            { id: `${Date.now()}-du`, role: 'user', text: userText, timestamp: Date.now() },
-            { id: `${Date.now()}-da`, role: 'assistant', text: assistantText, timestamp: Date.now() },
-          ])
-        }
       />
     </div>
   );

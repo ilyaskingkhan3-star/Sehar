@@ -11,12 +11,13 @@ const URDU_CONTEXT_FOR_MAIN_BEFORE =
   /\b(ji|aur|lekin|magar|agar|ab|abhi|phir|kyunki|kyonki|toh|haan|nahi|nahin|aap|khud|sab|kal|aaj|subah|shaam|raat|wahan|yahan)\s+main\b/gi;
 
 const URDU_CONTEXT_FOR_MAIN_AFTER =
-  /\bmain\s+(hoon|hun|ne|ko|se|ka|ki|ke|aap|aapko|aapse|tum|tumhe|abhi|phir|kal|aaj|kya|kaise|kyun|nahi|nahin|zaroor|bilkul|kar|karna|karne|karti|karta|karungi|bataungi|dungi|lungi|aaungi|jaungi|raha|rahi|ja|aa|de|le|bata|samajh|samajhti|samjhi|khush|urfi|ilyas)\b/gi;
+  /\bmain\s+(hoon|hun|ne|ko|se|ka|ki|ke|aap|aapko|aapse|tum|tumhe|abhi|phir|kal|aaj|kya|kaise|kyun|nahi|nahin|zaroor|bilkul|kar|karna|karne|karti|karta|karungi|bataungi|dungi|lungi|aaungi|jaungi|raha|rahi|ja|aa|de|le|bata|sun|bol|dekh|khol|likh|samajh|samajhti|samjhi|khush|urfi|ilyas)\b/gi;
 
 // Common multi-word Roman Urdu / Pakistani greetings & phrases (smooth, hyphen-free for natural TTS flow)
 const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
-  [/\bassalam[\s-]*o[\s-]*alaikum\b/gi, 'as salaam o alaikum'],
+  [/\bassalam[\s-]*o[\s-]*alaikum\b|\bassalamualaikum\b/gi, 'as salaam o alaikum'],
   [/\bwa[\s-]*alaikum[\s-]*assalam\b/gi, 'wa alaikum as salaam'],
+  [/\baap\s+apna\s+hukam\s+dein\b/gi, 'aap apnaa hukam dayn'],
   [/\bkhuda\s+hafiz\b/gi, 'khuda haafiz'],
   [/\ballah\s+hafiz\b/gi, 'Allah haafiz'],
   [/\bin\s*sha\s*allah\b|\binshaallah\b/gi, 'in sha Allah'],
@@ -130,6 +131,8 @@ const WORD_PHONETIC_MAP: Record<string, string> = {
   awaaz: 'aawaaz',
   qudrati: 'qudratee',
   namoona: 'namoonaa',
+  hukam: 'hukam',
+  madad: 'madad',
 };
 
 // High-frequency Urdu script words mapped directly to clear Roman phonetic pronunciations
@@ -530,8 +533,10 @@ export function selectOptimalBrowserVoice(
     const lang = voice.lang.toLowerCase();
     let score = 0;
 
-    // Prefer natural / online / neural voices over legacy offline robotic ones
-    if (name.includes('natural') || name.includes('neural') || name.includes('online')) score += 40;
+    // Prefer genuine Pakistani Urdu natural / neural female voices (e.g. Microsoft Uzma Online (Natural))
+    if (name.includes('uzma')) score += 120;
+    if (lang.startsWith('ur-pk') && (name.includes('natural') || name.includes('neural') || name.includes('online'))) score += 110;
+    if (name.includes('natural') || name.includes('neural') || name.includes('online')) score += 45;
     if (name.includes('google') || name.includes('microsoft')) score += 18;
     if (name.includes('espeak') || name.includes('compact')) score -= 60;
 
@@ -544,20 +549,21 @@ export function selectOptimalBrowserVoice(
     }
 
     if (script === 'ur') {
-      if (lang.startsWith('ur-pk') || lang === 'ur') score += 140;
-      else if (lang.startsWith('ur')) score += 125;
+      if (lang.startsWith('ur-pk') || lang === 'ur') score += 160;
+      else if (lang.startsWith('ur')) score += 135;
       else if (lang.startsWith('hi')) score += 75;
       else if (lang.startsWith('en-pk') || lang.startsWith('en-in')) score += 55;
       else if (lang.startsWith('en')) score += 20;
       else score -= 100;
     } else if (script === 'roman-ur') {
-      // South Asian female voices (en-PK, en-IN, hi-IN) handle Roman Urdu smoothly without robotic English vowels
-      if (lang.startsWith('en-pk') || (lang.startsWith('en') && name.includes('pakistan'))) score += 140;
-      else if (lang.startsWith('en-in') || (lang.startsWith('en') && name.includes('india'))) score += 125;
-      else if (lang.startsWith('hi-in')) score += 110;
+      // Pakistani Urdu / South Asian neural female voices handle Roman Urdu smoothly without harsh English vowels
+      if (lang.startsWith('ur-pk') && (name.includes('natural') || name.includes('neural') || name.includes('online'))) score += 135;
+      else if (lang.startsWith('en-pk') || (lang.startsWith('en') && name.includes('pakistan'))) score += 150;
+      else if (lang.startsWith('en-in') || (lang.startsWith('en') && name.includes('india'))) score += 130;
+      else if (lang.startsWith('hi-in')) score += 115;
       else if (lang.startsWith('en-gb') || lang.startsWith('en-au')) score += 70;
       else if (lang.startsWith('en-us') || lang.startsWith('en')) score += 55;
-      else if (lang.startsWith('ur')) score += 45;
+      else if (lang.startsWith('ur')) score += 60;
       else score -= 100;
     } else {
       if (lang.startsWith('en-pk') || lang.startsWith('en-in')) score += 80;
@@ -672,13 +678,14 @@ export function computePhoneticProsody(
 
   if (script === 'ur' || script === 'roman-ur') {
     return {
-      rate: Math.max(0.75, Math.min(1.45, clampedRate * 0.97)),
-      pitch: Math.max(0.85, Math.min(1.32, clampedPitch < 0.98 ? clampedPitch : Math.max(clampedPitch, 1.06))),
+      // Calm, unhurried Pakistani conversational pace and mature, sweet non-childish female pitch
+      rate: Math.max(0.78, Math.min(1.25, clampedRate * 0.94)),
+      pitch: Math.max(0.92, Math.min(1.08, clampedPitch)),
     };
   }
 
   return {
-    rate: clampedRate,
-    pitch: clampedPitch,
+    rate: Math.max(0.8, Math.min(1.3, clampedRate * 0.96)),
+    pitch: Math.max(0.92, Math.min(1.08, clampedPitch)),
   };
 }

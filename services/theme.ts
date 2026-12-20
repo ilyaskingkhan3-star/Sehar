@@ -302,7 +302,7 @@ export const MOOD_THEME_PALETTES: Record<UrfiMoodType, MoodThemePalette> = {
 export const THEMES: Record<ThemeId, ThemeConfig> = {
   'deep-black-emerald': {
     id: 'deep-black-emerald',
-    name: 'Deep Black & Emerald',
+    name: 'Black Emerald',
     subtitle: 'Pure Obsidian Black & Luminous Emerald Glass',
     badge: 'Flagship Default',
     primaryColor: '#10A37F',
@@ -316,7 +316,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
   'navy-gold': {
     id: 'navy-gold',
-    name: 'Royal Navy & Gold',
+    name: 'Royal Gold',
     subtitle: 'Midnight Navy, Crisp White & Metallic Gold',
     badge: 'Signature Luxe',
     primaryColor: '#D4AF37',
@@ -387,7 +387,7 @@ export const THEMES: Record<ThemeId, ThemeConfig> = {
   },
   'ilyas-cyber': {
     id: 'ilyas-cyber',
-    name: 'ILYAS AI Cyber-Tech',
+    name: 'Cyber Tech',
     subtitle: 'Deep Navy & Electric Cyan',
     badge: 'Signature AI',
     primaryColor: '#00BFFF', // Electric Blue Neon

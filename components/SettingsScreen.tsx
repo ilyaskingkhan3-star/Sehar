@@ -39,7 +39,6 @@ import Logo from './Logo';
 import { ScriptModeToggle } from './ScriptModeToggle';
 import { ttsEngine } from '../services/ttsEngine';
 import { GmailSettingsSection } from './GmailSettingsSection';
-import { GoogleDriveSettingsSection } from './GoogleDriveSettingsSection';
 import { isMemoryEnabled, setMemoryEnabled, clearMemories } from '../services/memoryService';
 import { MemoryModal } from './MemoryModal';
 import WakeWordSettingsSection from './WakeWordSettingsSection';
@@ -78,8 +77,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [name, setName] = useState(profile.name || 'Ilyas');
   const [language, setLanguage] = useState<UserLanguage>(profile.language || 'ur');
   const [theme, setTheme] = useState<ThemeMode>(profile.theme || 'time-of-day');
-  const [voice, setVoice] = useState(profile.voice || 'Kore');
-  const [speechRate, setSpeechRate] = useState(profile.speechRate || 1.0);
+  const [voice, setVoice] = useState(profile.voice || 'Sulafat');
+  const [speechRate, setSpeechRate] = useState(profile.speechRate || 0.94);
   const [voicePitch, setVoicePitch] = useState(profile.voicePitch ?? ttsEngine.getVoicePitch());
   const [autoSpeak, setAutoSpeak] = useState(profile.autoSpeak ?? true);
   const [ttsEngineMode, setTtsEngineMode] = useState<TTSEngineMode>(profile.ttsEngineMode || ttsEngine.getEngineMode());
@@ -638,10 +637,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           currentTheme={theme}
         />
 
-        <GoogleDriveSettingsSection
-          onOpenDriveModal={onOpenDriveModal}
-          currentTheme={theme}
-        />
       </form>
 
       {/* Confirmation Dialog */}

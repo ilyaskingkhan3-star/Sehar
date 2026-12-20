@@ -36,6 +36,18 @@ const COMMON_URDU_NAMES_MAP: Record<string, string> = {
   'طارق': 'tariq',
   'ندیم': 'nadeem',
   'وسیم': 'wasim',
+  'بابا': 'baba',
+  'بھابھی': 'bhabhi',
+  'بہن': 'behan',
+  'آپا': 'aapa',
+  'ماموں': 'mamoon',
+  'چاچو': 'chachu',
+  'خالہ': 'khala',
+  'خالد': 'khalid',
+  'ابوبکر': 'abubakar',
+  'دوست': 'dost',
+  'آفس': 'office',
+  'گھر': 'ghar',
 };
 
 function normalizeContactToken(raw: string): string {
@@ -281,11 +293,11 @@ export function parseMobileAssistantIntent(
       );
       // Roman Urdu Pattern A: "WhatsApp par Ali ko message bhejo ke ..."
       const romanUrduPattern = text.match(
-        /(?:whatsapp|watsapp|whatsap)\s+(?:par|pe|per|mein|me)?\s*([^,:\n]+?)\s+ko\s+(?:message|msg|text|salam)?\s*(?:bhejo|bhej\s*do|bhej\s*dein|send\s*karo|karo|kar\s*do|likho|likh\s*do)(?:\s+(?:ke|ki|that|:|-)\s*(.+))?$/i
+        /(?:whatsapp|watsapp|whatsap)\s+(?:par|pe|per|mein|me)?\s*([^,:\n]+?)\s+ko\s+(?:message|msg|text|salam)?\s*(?:bhejo|bhej\s*do|bhej\s*dein|send\s*karo|send\s*kar\s*do|karo|kar\s*do|likho|likh\s*do)(?:\s+(?:ke|ki|that|:|-)\s*(.+))?$/i
       );
       // Roman Urdu Pattern B: "Ali ko WhatsApp par message bhejo ke ..."
       const romanUrduAlt = text.match(
-        /^([^,:\n]+?)\s+ko\s+(?:whatsapp|watsapp|whatsap)\s+(?:par|pe|per)?\s*(?:message|msg|text)?\s*(?:bhejo|bhej\s*do|bhej\s*dein|send\s*karo|karo|kar\s*do|likho)(?:\s+(?:ke|ki|that|:|-)\s*(.+))?$/i
+        /^([^,:\n]+?)\s+ko\s+(?:whatsapp|watsapp|whatsap)\s+(?:par|pe|per)?\s*(?:message|msg|text)?\s*(?:bhejo|bhej\s*do|bhej\s*dein|send\s*karo|send\s*kar\s*do|karo|kar\s*do|likho|likh\s*do)(?:\s+(?:ke|ki|that|:|-)\s*(.+))?$/i
       );
       // English Pattern A: "Message Ali on WhatsApp saying ..."
       const englishMessageOnPattern = text.match(
@@ -344,21 +356,41 @@ export function parseMobileAssistantIntent(
     }
   }
 
-  // 3. Phone Call intent
+  // 3. Phone Call intent (English, Roman Urdu, and Pakistani Urdu script)
+  const urduCallSuffix = text.match(
+    /^(.+?)\s+(?:کو|سے)\s+(?:کال|فون|بات)\s*(?:کرو|کر\s*دو|کر\s*دیں|لگاؤ|لگا\s*دو|ملاؤ|ملا\s*دو|ملا\s*دیں|کرواؤ)$/
+  );
+  const urduCallPrefix = text.match(
+    /^(?:کال|فون)\s*(?:کرو|لگاؤ|ملاؤ)\s+(.+?)(?:\s+کو)?$/
+  );
+  const romanTalkMatch = text.match(
+    /^(.+?)\s+se\s+baat\s+(?:karwao|karwa\s*do|karwa\s*dein)$/i
+  );
   const isCallIntent =
+    Boolean(urduCallSuffix || urduCallPrefix || romanTalkMatch) ||
     /^(?:call|dial|phone|ring)\s+(.+)$/i.test(text) ||
-    /^(.+?)\s+ko\s+(?:call|phone|fone)\s+(?:karo|kar\s*do|kar\s*dein|lagao|mila\s*do|milao)$/i.test(text) ||
-    /^(?:call|phone)\s+(?:karo|lagao|mila\s*do)\s+(.+)$/i.test(text);
+    /^(.+?)\s+ko\s+(?:call|phone|fone)\s+(?:karo|kar\s*do|kar\s*dein|lagao|laga\s*do|mila\s*do|mila\s*dein|milao)$/i.test(text) ||
+    /^(?:call|phone)\s+(?:karo|lagao|laga\s*do|mila\s*do)\s+(.+)$/i.test(text);
 
   if (isCallIntent && !/\b(voice\s*call|live\s*call|urfi)\b/i.test(lower)) {
     let recipientName = '';
     const m1 = text.match(/^(?:call|dial|phone|ring)\s+(.+)$/i);
     const m2 = text.match(
-      /^(.+?)\s+ko\s+(?:call|phone|fone)\s+(?:karo|kar\s*do|kar\s*dein|lagao|mila\s*do|milao)$/i
+      /^(.+?)\s+ko\s+(?:call|phone|fone)\s+(?:karo|kar\s*do|kar\s*dein|lagao|laga\s*do|mila\s*do|mila\s*dein|milao)$/i
     );
-    const m3 = text.match(/^(?:call|phone)\s+(?:karo|lagao|mila\s*do)\s+(.+)$/i);
+    const m3 = text.match(/^(?:call|phone)\s+(?:karo|lagao|laga\s*do|mila\s*do)\s+(.+)$/i);
 
-    recipientName = cleanRecipientToken((m2?.[1] || m3?.[1] || m1?.[1] || '').trim());
+    recipientName = cleanRecipientToken(
+      (
+        urduCallSuffix?.[1] ||
+        urduCallPrefix?.[1] ||
+        romanTalkMatch?.[1] ||
+        m2?.[1] ||
+        m3?.[1] ||
+        m1?.[1] ||
+        ''
+      ).trim()
+    );
     const matched = recipientName
       ? matchQuickContacts(recipientName, savedContacts)
       : rawPhone
@@ -472,17 +504,32 @@ export function parseMobileAssistantIntent(
     };
   }
 
-  // 7. Device Settings intent
-  const hasSettingsVerb = /\b(open|show|change|toggle|kholo|chalao|karo|on\s*karo|off\s*karo|settings?)\b/i.test(lower);
+  // 7. Device Settings intent (English, Roman Urdu, and Pakistani Urdu script)
+  const hasSettingsVerb =
+    /\b(open|show|change|toggle|kholo|khol\s*do|chalao|karo|on\s*karo|off\s*karo|settings?)\b/i.test(lower) ||
+    /(کھولو|کھول\s*دو|اوپن\s*کرو|آن\s*کرو|بند\s*کرو|آف\s*کرو|چلاؤ|سیٹنگ|سیٹنگز)/.test(text);
   if (hasSettingsVerb) {
     let settingKey: PendingMobileAction['settingKey'] | null = null;
-    if (/\b(wi-?fi|wifi|internet\s*settings)\b/i.test(lower)) settingKey = 'wifi';
-    else if (/\b(bluetooth)\b/i.test(lower)) settingKey = 'bluetooth';
-    else if (/\b(sound|volume|ringtone)\b/i.test(lower) && /\bsettings?\b/i.test(lower)) settingKey = 'sound';
-    else if (/\b(display|brightness|screen)\b/i.test(lower) && /\bsettings?\b/i.test(lower)) settingKey = 'display';
-    else if (/\b(battery)\b/i.test(lower) && /\bsettings?\b/i.test(lower)) settingKey = 'battery';
-    else if (/\b(notification\s*access|listener)\b/i.test(lower)) settingKey = 'notification_access';
-    else if (/\b(phone\s*settings|device\s*settings|mobile\s*settings)\b/i.test(lower)) settingKey = 'general';
+    if (/\b(wi-?fi|wifi|internet\s*settings)\b/i.test(lower) || /(وائی\s*فائی|انٹرنیٹ\s*سیٹنگ)/.test(text)) settingKey = 'wifi';
+    else if (/\b(bluetooth)\b/i.test(lower) || /(بلوٹوتھ)/.test(text)) settingKey = 'bluetooth';
+    else if (/\b(accessibility)\b/i.test(lower) || /(ایکسیسیبلٹی)/.test(text)) settingKey = 'accessibility';
+    else if (
+      (/\b(sound|volume|ringtone)\b/i.test(lower) && /\bsettings?\b/i.test(lower)) ||
+      /(آواز|ساؤنڈ|والیوم)\s*سیٹنگ/.test(text)
+    ) settingKey = 'sound';
+    else if (
+      (/\b(display|brightness|screen)\b/i.test(lower) && /\bsettings?\b/i.test(lower)) ||
+      /(برائٹنس|ڈسپلے|اسکرین)\s*سیٹنگ/.test(text)
+    ) settingKey = 'display';
+    else if (
+      (/\b(battery)\b/i.test(lower) && /\bsettings?\b/i.test(lower)) ||
+      /بیٹری\s*سیٹنگ/.test(text)
+    ) settingKey = 'battery';
+    else if (/\b(notification\s*access|listener)\b/i.test(lower) || /نوٹیفکیشن\s*(ایکسس|رسائی)/.test(text)) settingKey = 'notification_access';
+    else if (
+      /\b(phone\s*settings|device\s*settings|mobile\s*settings)\b/i.test(lower) ||
+      /(فون|موبائل|ڈیوائس)\s*سیٹنگ/.test(text)
+    ) settingKey = 'general';
 
     if (settingKey) {
       return {
@@ -498,13 +545,13 @@ export function parseMobileAssistantIntent(
 
   // 8. Open Installed App intent (Pakistani Urdu, Roman Urdu, English — known + arbitrary installed apps)
   const openPrefixMatch = text.match(
-    /^(?:please\s+|urfi\s+|mera\s+|meri\s+)?(?:open|launch|start|kholo|khol\s*do|khol\s*dein|chalao|chala\s*do)\s+(.+?)(?:\s+app|\s+kholo|\s+karo)?$/i
+    /^(?:please\s+|urfi\s+|mera\s+|meri\s+)?(?:open|launch|start|kholo|khol\s*do|khol\s*dein|chalao|chala\s*do|chala\s*dein)\s+(.+?)(?:\s+app|\s+kholo|\s+karo)?$/i
   );
   const openSuffixMatch = text.match(
-    /^(?:please\s+|urfi\s+|mera\s+|meri\s+)?(.+?)(?:\s+app)?\s+(?:kholo|khol\s*do|khol\s*dein|open\s*karo|open\s*kar\s*do|chalao|chala\s*do|launch\s*karo|start\s*karo)$/i
+    /^(?:please\s+|urfi\s+|mera\s+|meri\s+)?(.+?)(?:\s+app)?\s+(?:kholo|khol\s*do|khol\s*dein|open\s*karo|open\s*kar\s*do|chalao|chala\s*do|chala\s*dein|on\s*karo|on\s*kar\s*do|laga\s*do|launch\s*karo|start\s*karo)$/i
   );
   const urduOpenSuffixMatch = text.match(
-    /^(?:پلیز\s+|عرفی\s+)?(.+?)(?:\s+ایپ)?\s+(?:کھولو|کھول\s*دو|کھول\s*دیں|اوپن\s*کرو|اوپن\s*کر\s*دو|چلاؤ|شروع\s*کرو|لگاؤ)$/
+    /^(?:پلیز\s+|عرفی\s+)?(.+?)(?:\s+ایپ)?\s+(?:کھولو|کھول\s*دو|کھول\s*دیں|اوپن\s*کرو|اوپن\s*کر\s*دو|چلاؤ|چلا\s*دو|چلا\s*دیں|شروع\s*کرو|لگاؤ|لگا\s*دو)$/
   );
   const urduOpenPrefixMatch = text.match(
     /^(?:پلیز\s+|عرفی\s+)?(?:کھولو|اوپن\s*کرو|چلاؤ)\s+(.+?)(?:\s+ایپ)?$/

@@ -8,14 +8,25 @@ import { normalizeFemaleVoiceName } from './femalePersona';
  */
 export const FEMALE_VOICES_CATALOG: GeminiVoice[] = [
   {
+    name: 'Sulafat',
+    gender: 'female',
+    tone: 'Warm, Soft & Sweet (Default Pakistani Urdu Female)',
+    toneRomanUrdu: 'Narm, meethi aur qudrati Pakistani Urdu (Default)',
+    description: 'Rich, soft, sweet, and confident Pakistani female timbre with natural breathing rhythm. Ideal for calm, caring Roman Urdu, Urdu, and English conversations.',
+    isUrduOptimized: true,
+    samplePhraseRoman: 'Assalamualaikum Ilyas! Main URFI hoon. Aapki personal AI assistant. Batayein, aaj main aapki kya madad kar sakti hoon?',
+    samplePhraseUrdu: 'السلام علیکم الیاس! میں عُرفی ہوں۔ آپ کی پرسنل اے آئی اسسٹنٹ۔ بتائیں، آج میں آپ کی کیا مدد کر سکتی ہوں؟',
+    source: 'live-catalog'
+  },
+  {
     name: 'Kore',
     gender: 'female',
-    tone: 'Firm & Articulate (Default Pakistani Urdu Female)',
-    toneRomanUrdu: 'Pukhta, saaf talaffuz & Natural Pakistani Urdu',
-    description: 'Crisp, confident, and crystal-clear enunciation. Outstanding clarity for Pakistani Urdu, Roman Urdu, and Pakistani English with balanced feminine warmth.',
+    tone: 'Firm & Articulate',
+    toneRomanUrdu: 'Pukhta aur saaf talaffuz',
+    description: 'Crisp, confident, and crystal-clear enunciation. Great clarity for Pakistani Urdu, Roman Urdu, and Pakistani English with balanced feminine warmth.',
     isUrduOptimized: true,
-    samplePhraseRoman: 'Assalamualaikum Ilyas! Main URFI hoon. Yeh meri saaf aur qudrati Pakistani female awaaz hai.',
-    samplePhraseUrdu: 'السلام علیکم الیاس! میں عُرفی ہوں۔ ہر لفظ کا صاف، واضح اور شائستہ تلفظ۔',
+    samplePhraseRoman: 'Ji Ilyas, main sun rahi hoon. Aap apna hukam dein.',
+    samplePhraseUrdu: 'جی الیاس، میں سن رہی ہوں۔ آپ اپنا حکم دیں۔',
     source: 'live-catalog'
   },
   {
@@ -49,17 +60,6 @@ export const FEMALE_VOICES_CATALOG: GeminiVoice[] = [
     isUrduOptimized: true,
     samplePhraseRoman: 'Main URFI hoon, Ilyas. Narm aur shafqat bhara andaaz-e-guftagu.',
     samplePhraseUrdu: 'میں عُرفی ہوں، الیاس۔ نرم اور محبت بھرا انداز۔',
-    source: 'live-catalog'
-  },
-  {
-    name: 'Sulafat',
-    gender: 'female',
-    tone: 'Warm & Melodic',
-    toneRomanUrdu: 'Garamjosh aur sureeli',
-    description: 'Rich resonance with a compassionate, comforting cadence. Very pleasant for long conversations.',
-    isUrduOptimized: true,
-    samplePhraseRoman: 'Main URFI hoon, Ilyas. Bohat sakoon-bakhsh aur meethi guftagu.',
-    samplePhraseUrdu: 'میں عُرفی ہوں، الیاس۔ بہت سکون بخش گفتگو۔',
     source: 'live-catalog'
   },
   {

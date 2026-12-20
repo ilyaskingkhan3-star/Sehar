@@ -90,7 +90,7 @@ export const MobileActionModal: React.FC<MobileActionModalProps> = ({
   contacts,
   permissionConsents,
   language: propLanguage = 'roman-ur' as UserLanguage,
-  voice = 'Kore',
+  voice = 'Sulafat',
   onUpdateAction,
   onUpdatePermissionConsent,
   onSaveQuickContact,

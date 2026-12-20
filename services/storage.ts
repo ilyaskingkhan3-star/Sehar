@@ -50,26 +50,27 @@ const FEMALE_VOICE_SET = new Set([
 const PROFILE_MIGRATION_V2_KEY = 'urfi_navy_gold_profile_v2';
 const PROFILE_MIGRATION_V3_KEY = 'urfi_roman_female_voice_v3';
 const PROFILE_MIGRATION_V4_KEY = 'urfi_deep_black_emerald_profile_v4';
+const PROFILE_MIGRATION_V5_KEY = 'urfi_premium_voice_v5';
 
 export const DEFAULT_PROFILE: UserProfile = {
   name: 'Ilyas',
   nickname: 'Khan',
   avatarUrl: '/assets/aistudio/VEGA_1793907685236_2ab4c2ef.jpg',
   language: 'roman-ur',
-  voice: 'Kore',
+  voice: 'Sulafat',
   theme: 'deep-black-emerald',
   appearanceMode: 'dark',
   accentColor: '#10A37F',
   chatBackground: 'obsidian',
   fontSize: 'medium',
-  personality: 'Genuine, caring, respectful Pakistani female companion',
+  personality: 'Beautiful, sweet, intelligent, loving and caring Pakistani female personal AI assistant',
   customInstructions: '',
-  responseLength: 'balanced',
+  responseLength: 'short',
   smartResponse: true,
   conversationStyle: 'warm',
   favoriteTopics: ['Technology', 'Pakistan', 'Daily Planning', 'Social Media'],
-  speechRate: 1.0,
-  voicePitch: 1.06,
+  speechRate: 0.94,
+  voicePitch: 1.02,
   autoSpeak: true,
   handsFreeContinuous: true,
   ttsEngineMode: 'auto',
@@ -106,7 +107,7 @@ export function getStoredProfile(): UserProfile {
     const merged: UserProfile = {
       ...DEFAULT_PROFILE,
       ...parsed,
-      voice: FEMALE_VOICE_SET.has(parsed?.voice) ? parsed.voice : 'Kore',
+      voice: FEMALE_VOICE_SET.has(parsed?.voice) ? parsed.voice : 'Sulafat',
       notificationPrefs: {
         ...DEFAULT_PROFILE.notificationPrefs!,
         ...(parsed?.notificationPrefs || {}),
@@ -143,6 +144,26 @@ export function getStoredProfile(): UserProfile {
       if (!merged.wakeWordConfig) {
         merged.wakeWordConfig = { ...DEFAULT_PROFILE.wakeWordConfig! };
       }
+      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(merged));
+    }
+
+    if (!localStorage.getItem(PROFILE_MIGRATION_V5_KEY)) {
+      localStorage.setItem(PROFILE_MIGRATION_V5_KEY, '1');
+      if (!merged.voice || merged.voice === 'Kore') {
+        merged.voice = 'Sulafat';
+      }
+      if (!merged.speechRate || merged.speechRate >= 1.0) {
+        merged.speechRate = 0.94;
+      }
+      if (!merged.voicePitch || merged.voicePitch >= 1.05) {
+        merged.voicePitch = 1.02;
+      }
+      merged.language = 'roman-ur';
+      merged.ttsEngineMode = 'auto';
+      merged.responseLength = 'short';
+      localStorage.setItem('urfi_selected_voice', merged.voice);
+      localStorage.setItem('urfi_speech_rate', String(merged.speechRate));
+      localStorage.setItem('urfi_voice_pitch', String(merged.voicePitch));
       localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(merged));
     }
 

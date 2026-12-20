@@ -465,15 +465,6 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
             <button
               type="button"
-              onClick={onOpenDrive}
-              className="p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left space-y-2 cursor-pointer"
-            >
-              <HardDrive className="w-4 h-4 text-[var(--urfi-accent)]" />
-              <p className="text-xs sm:text-sm font-semibold text-[var(--urfi-text)]">Google Drive</p>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveTool('weather')}
               className="p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left space-y-2 cursor-pointer"
             >
@@ -484,12 +475,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={() => setActiveTool('news')}
-              className="p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left space-y-2 cursor-pointer col-span-2 sm:col-span-4"
+              className="p-3.5 rounded-2xl bg-[var(--urfi-card)] hover:bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)] text-left space-y-2 cursor-pointer"
             >
               <div className="flex items-center gap-2">
                 <Newspaper className="w-4 h-4 text-[var(--urfi-accent)]" />
                 <span className="text-xs sm:text-sm font-semibold text-[var(--urfi-text)]">
-                  Pakistan, Technology &amp; World News Digest
+                  News Digest
                 </span>
               </div>
             </button>

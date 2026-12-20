@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Accessibility,
   CheckCircle2,
   Link2,
   MessageCircle,
@@ -349,7 +350,7 @@ export const PermissionsSettingsSection: React.FC<PermissionsSettingsSectionProp
                 Connected Services &amp; Android Bridge
               </h2>
               <p className="text-xs text-[var(--urfi-text-muted)]">
-                WhatsApp, Phone Dialer, Installed Apps, Google Drive aur APK packaging status
+                WhatsApp, Phone Dialer, Installed Apps, Accessibility Bridge aur APK packaging status
               </p>
             </div>
           </div>
@@ -358,7 +359,7 @@ export const PermissionsSettingsSection: React.FC<PermissionsSettingsSectionProp
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <div className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--urfi-text)]">
@@ -417,19 +418,47 @@ export const PermissionsSettingsSection: React.FC<PermissionsSettingsSectionProp
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenDriveModal}
-            className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] hover:border-[var(--urfi-accent)]/50 border border-[var(--urfi-border)] text-left space-y-1.5 cursor-pointer"
+          <div
+            data-testid="device-control-accessibility-bridge"
+            className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] space-y-2"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--urfi-text)]">
-              <Smartphone className="w-4 h-4 text-[var(--urfi-accent)]" />
-              <span>Google Drive Sync</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--urfi-text)]">
+                <Accessibility className="w-4 h-4 text-[var(--urfi-accent)] shrink-0" />
+                <span>Accessibility Bridge</span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded text-[10px] font-medium border shrink-0 ${
+                  isApk
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                    : 'bg-white/5 text-[var(--urfi-text-muted)] border-[var(--urfi-border)]'
+                }`}
+              >
+                {isApk ? 'APK Bridge' : 'APK Required'}
+              </span>
             </div>
             <p className="text-[11px] text-[var(--urfi-text-muted)] leading-relaxed">
-              Backup notes, tasks &amp; alarms to your personal Google Drive. Tap to manage.
+              {isApk
+                ? 'Device Accessibility settings khol kar screen control access manage karein.'
+                : 'Browser preview mein OS Accessibility available nahi — installed Android APK mein khulega.'}
             </p>
-          </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await executeOpenDeviceSetting('accessibility');
+                setFeedbackMsg(
+                  res.ok
+                    ? res.channel === 'capacitor-android'
+                      ? 'Android Accessibility settings khol di gayi hain.'
+                      : 'Browser mode mein Android Accessibility settings open nahi ho sakti; APK install karein.'
+                    : res.error || 'Accessibility settings nahi khul sakin.'
+                );
+              }}
+              className="min-h-[32px] text-[10px] font-semibold text-[var(--urfi-accent)] inline-flex items-center gap-1 hover:underline cursor-pointer"
+            >
+              <span>{isApk ? 'Open Accessibility Settings' : 'Check APK Requirement'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Honest APK Packaging Prerequisite Note */}

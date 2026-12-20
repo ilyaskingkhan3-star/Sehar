@@ -93,7 +93,7 @@ class TTSEngine {
     activeText: undefined,
     activeMessageId: undefined,
     engineMode: 'idle',
-    voice: 'Kore',
+    voice: 'Sulafat',
     audioLevel: 0,
     playbackProgress: 0,
     playbackDurationMs: 0,
@@ -106,9 +106,9 @@ class TTSEngine {
 
   // Settings
   private enginePreference: TTSEngineMode = 'auto';
-  private voiceName: string = 'Kore';
-  private speechRate: number = 1.0;
-  private voicePitch: number = 1.06;
+  private voiceName: string = 'Sulafat';
+  private speechRate: number = 0.94;
+  private voicePitch: number = 1.02;
   private volume: number = 1.0;
   private isMutedFlag: boolean = false;
 
@@ -302,21 +302,35 @@ class TTSEngine {
       const ctx = this.audioContext;
       const highPass = ctx.createBiquadFilter();
       highPass.type = 'highpass';
-      highPass.frequency.value = 85;
+      highPass.frequency.value = 80;
       highPass.Q.value = 0.707;
 
+      // Subtle low-mid warmth for a soft, mature, natural female voice body
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = 'peaking';
+      warmth.frequency.value = 240;
+      warmth.Q.value = 0.8;
+      warmth.gain.value = 1.4;
+
+      // Gentle clarity boost without harsh or metallic brightness
       const presence = ctx.createBiquadFilter();
       presence.type = 'peaking';
-      presence.frequency.value = 2800;
+      presence.frequency.value = 2600;
       presence.Q.value = 0.9;
-      presence.gain.value = 2.4;
+      presence.gain.value = 1.0;
+
+      // High-shelf de-harsh filter to remove metallic/sibilant edge
+      const deHarsh = ctx.createBiquadFilter();
+      deHarsh.type = 'highshelf';
+      deHarsh.frequency.value = 6800;
+      deHarsh.gain.value = -1.8;
 
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -18;
-      comp.knee.value = 12;
-      comp.ratio.value = 3.2;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
+      comp.threshold.value = -19;
+      comp.knee.value = 16;
+      comp.ratio.value = 2.6;
+      comp.attack.value = 0.008;
+      comp.release.value = 0.18;
 
       const gain = ctx.createGain();
       gain.gain.value = this.isMutedFlag ? 0 : this.volume;
@@ -325,8 +339,10 @@ class TTSEngine {
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.62;
 
-      highPass.connect(presence);
-      presence.connect(comp);
+      highPass.connect(warmth);
+      warmth.connect(presence);
+      presence.connect(deHarsh);
+      deHarsh.connect(comp);
       comp.connect(gain);
       gain.connect(analyser);
       analyser.connect(ctx.destination);
@@ -493,9 +509,9 @@ class TTSEngine {
       return;
     }
 
-    const effectiveVoice = normalizeFemaleVoiceName(options.voice || this.voiceName || 'Kore');
-    const effectiveRate = options.rate ?? this.speechRate ?? 1.0;
-    const effectivePitch = options.pitch ?? this.voicePitch ?? 1.05;
+    const effectiveVoice = normalizeFemaleVoiceName(options.voice || this.voiceName || 'Sulafat');
+    const effectiveRate = options.rate ?? this.speechRate ?? 0.94;
+    const effectivePitch = options.pitch ?? this.voicePitch ?? 1.02;
     const effectiveMode = options.engineMode || this.enginePreference || 'auto';
     const messageId = options.messageId;
 
@@ -613,7 +629,7 @@ class TTSEngine {
     const clean = cleanTextForTTS(text);
     if (!clean) return;
 
-    const effectiveVoice = normalizeFemaleVoiceName(options.voice || this.voiceName || 'Kore');
+    const effectiveVoice = normalizeFemaleVoiceName(options.voice || this.voiceName || 'Sulafat');
     try {
       await this.getOrSynthesizeGemini(clean, effectiveVoice, options.language, 4800);
     } catch {
@@ -674,8 +690,8 @@ class TTSEngine {
       : text.replace(/\bURFI\b/g, 'Urfi');
 
     const stylePrompt = isUrduScript || language === 'ur'
-      ? 'A crystal-clear, soft, warm, and natural female Pakistani Urdu voice with clean enunciation, gentle feminine grace, and respectful womanly diction. Strictly female voice.'
-      : 'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Roman Urdu and Pakistani English with clean consonants, clear vowels, and gentle feminine cadence. Strictly female voice.';
+      ? 'A genuine, natural, soft, sweet Pakistani female voice with a warm, gentle, confident tone and authentic Pakistani Urdu pronunciation. Calm, unhurried conversational pace with natural pauses and breathing rhythm. Smooth, mature womanly timbre—never harsh, metallic, distorted, robotic, or childish. Strictly female voice.'
+      : 'A genuine, natural, soft, sweet Pakistani female voice speaking fluent Roman Urdu and natural Pakistani English with a pleasant conversational Pakistani Urdu accent. Accurate Urdu pronunciation, calm unhurried pace, natural pauses and breathing rhythm. Warm, gentle, confident, mature womanly tone—never harsh, metallic, distorted, robotic, or childish. Strictly female voice.';
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller
@@ -955,7 +971,15 @@ class TTSEngine {
           this.updateState({
             playbackProgress: Math.min(1, chunkIndex / Math.max(1, chunks.length)),
           });
-          speakNextChunk();
+          if (chunkIndex < chunks.length) {
+            setTimeout(() => {
+              if (activeToken === this.browserPlaybackToken) {
+                speakNextChunk();
+              }
+            }, 120);
+          } else {
+            speakNextChunk();
+          }
         };
 
         utterance.onerror = (e) => {
@@ -1186,7 +1210,7 @@ class TTSEngine {
 
     const src = ctx.createBufferSource();
     src.buffer = audioBuf;
-    src.playbackRate.value = Math.max(0.75, Math.min(1.4, this.speechRate || 1.0));
+    src.playbackRate.value = Math.max(0.75, Math.min(1.4, this.speechRate || 0.94));
     src.connect(this.masterInputNode);
 
     const now = ctx.currentTime;
@@ -1378,8 +1402,8 @@ class TTSEngine {
   public async playAudition(voice: string, language: UserLanguage = 'roman-ur'): Promise<void> {
     const isUrdu = language === 'ur';
     const sample = isUrdu
-      ? `میں عُرفی ہوں، الیاس۔ یہ ${voice} کی آواز کا قدرتی نمونہ ہے۔`
-      : `Hello! Main URFI hoon, Ilyas. Yeh ${voice} ki qudrati female awaaz ka namoona hai.`;
+      ? `السلام علیکم الیاس! میں عُرفی ہوں۔ آپ کی پرسنل اے آئی اسسٹنٹ۔ بتائیں، آج میں آپ کی کیا مدد کر سکتی ہوں؟`
+      : `Assalamualaikum Ilyas! Main URFI hoon. Aapki personal AI assistant. Batayein, aaj main aapki kya madad kar sakti hoon?`;
 
     await this.speak(sample, {
       voice,

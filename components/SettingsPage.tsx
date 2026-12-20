@@ -11,6 +11,8 @@ import {
   KeyRound,
   Lock,
   MessageSquareHeart,
+  Mic,
+  MicOff,
   Palette,
   Plus,
   Send,
@@ -56,7 +58,6 @@ import {
 } from '../services/securityService';
 import { requestAlarmNotificationPermission } from '../services/alarmService';
 import { BackupRestoreSection } from './BackupRestoreSection';
-import { GoogleDriveSettingsSection } from './GoogleDriveSettingsSection';
 import { PermissionsSettingsSection } from './PermissionsSettingsSection';
 import { VoiceSelectionSection } from './VoiceSelectionSection';
 import { ttsEngine } from '../services/ttsEngine';
@@ -103,10 +104,10 @@ const ACCENT_SWATCHES = [
 ];
 
 const FEATURED_THEMES: ThemeId[] = [
+  'ilyas-cyber',
   'deep-black-emerald',
   'navy-gold',
   'dynamic-mood',
-  'ilyas-cyber',
   'neural-aurora',
   'light',
 ];
@@ -119,8 +120,8 @@ const CHAT_BACKGROUNDS: Array<{ id: ChatBackgroundStyle; label: string; preview:
 ];
 
 const LANGUAGE_OPTIONS: Array<{ id: UserLanguage; label: string; native: string }> = [
-  { id: 'ur', label: 'Pakistani Urdu', native: 'اردو' },
   { id: 'roman-ur', label: 'Roman Urdu', native: 'Asaan Urdu' },
+  { id: 'ur', label: 'Urdu', native: 'اردو' },
   { id: 'en', label: 'English', native: 'English' },
   { id: 'hi', label: 'Hindi', native: 'हिन्दी' },
   { id: 'sd', label: 'Sindhi', native: 'سنڌي' },
@@ -842,7 +843,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[var(--urfi-border-subtle)]">
             <div className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border)] space-y-2">
               <label className="block text-xs font-medium text-[var(--urfi-text-muted)]">
-                Speech Speed: {(profile.speechRate || 1.0).toFixed(1)}x
+                Speech Speed: {(profile.speechRate || 0.94).toFixed(2)}x
               </label>
               <div className="flex items-center gap-2.5">
                 <Volume2 className="w-4 h-4 text-[var(--urfi-accent)] shrink-0" />
@@ -850,8 +851,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   type="range"
                   min="0.7"
                   max="1.4"
-                  step="0.1"
-                  value={profile.speechRate || 1.0}
+                  step="0.02"
+                  value={profile.speechRate || 0.94}
                   onChange={(e) => {
                     const rate = parseFloat(e.target.value);
                     ttsEngine.setSpeechRate(rate);
@@ -1001,13 +1002,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <div className="pt-2 border-t border-[var(--urfi-border-subtle)]">
             <VoiceSelectionSection
-              selectedVoice={profile.voice || 'Kore'}
+              selectedVoice={profile.voice || 'Sulafat'}
               onSelectVoice={(voiceName) => {
                 ttsEngine.setVoice(voiceName);
                 patchProfile({ voice: voiceName }, `Female voice "${voiceName}" select ho gayi.`);
               }}
               language={profile.language}
-              pitch={profile.voicePitch ?? 1.05}
+              pitch={profile.voicePitch ?? 1.02}
               onPitchChange={(nextPitch) => {
                 ttsEngine.setVoicePitch(nextPitch);
                 patchProfile({ voicePitch: nextPitch });
@@ -1105,17 +1106,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(
                   [
-                    { id: 'warm', label: 'Friendly' },
+                    { id: 'warm', label: 'Caring' },
+                    { id: 'casual', label: 'Friendly' },
                     { id: 'professional', label: 'Professional' },
                     { id: 'formal', label: 'Formal' },
-                    { id: 'casual', label: 'Casual' },
                   ] as Array<{ id: ConversationStyle; label: string }>
                 ).map((style) => (
                   <button
                     key={style.id}
                     type="button"
-                    onClick={() => patchProfile({ conversationStyle: style.id })}
-                    className={`min-h-[38px] px-2 rounded-xl border text-xs font-medium cursor-pointer ${
+                    data-testid={`settings-personality-${style.id}`}
+                    onClick={() =>
+                      patchProfile(
+                        { conversationStyle: style.id },
+                        `AI Personality "${style.label}" set ho gayi.`
+                      )
+                    }
+                    className={`min-h-[44px] px-2 rounded-xl border text-xs font-medium cursor-pointer ${
                       (profile.conversationStyle || 'warm') === style.id
                         ? 'bg-[var(--urfi-accent)] text-[var(--urfi-accent-contrast)] border-[var(--urfi-accent)] font-semibold'
                         : 'bg-[var(--urfi-surface)] border-[var(--urfi-border)] text-[var(--urfi-text)]'
@@ -1160,9 +1167,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="flex items-center gap-2.5">
               <Brain className="w-4 h-4 text-[var(--urfi-accent)]" />
               <div>
-                <h2 className="text-base font-semibold text-[var(--urfi-text)]">Memory</h2>
+                <h2 className="text-base font-semibold text-[var(--urfi-text)]">
+                  Memory &amp; Saved Preferences
+                </h2>
                 <p className="text-xs text-[var(--urfi-text-muted)]">
-                  Saved personal facts jo URFI aapki madad ke liye yaad rakhti hain
+                  Aapki preferences aur saved instructions jo URFI guftagu mein yaad rakhti hai
                 </p>
               </div>
             </div>
@@ -1415,6 +1424,82 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </h2>
           </div>
 
+          {/* Microphone Indicator, Listening Control & Data Protection */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border-subtle)] space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--urfi-text)] flex items-center gap-1.5">
+                  {permissionConsents.microphone ? (
+                    <Mic className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <MicOff className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>Mic Indicator</span>
+                </p>
+                <span
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${
+                    permissionConsents.microphone
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                  }`}
+                >
+                  {permissionConsents.microphone ? 'Allowed' : 'Permission Off'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--urfi-text-muted)] leading-relaxed">
+                {profile.wakeWordConfig?.enabled
+                  ? `Wake word "${profile.wakeWordConfig.phrase || 'Hey Urfi'}" active hai.`
+                  : 'Sirf jab aap orb ya mic button tap karein tab suna jata hai.'}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border-subtle)]">
+              <div>
+                <p className="text-xs font-semibold text-[var(--urfi-text)]">
+                  Listening Control
+                </p>
+                <p className="text-[11px] text-[var(--urfi-text-muted)]">
+                  Continuous voice reply loop
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="settings-listening-control-toggle"
+                aria-pressed={profile.handsFreeContinuous ?? true}
+                onClick={() =>
+                  patchProfile(
+                    { handsFreeContinuous: !(profile.handsFreeContinuous ?? true) },
+                    !(profile.handsFreeContinuous ?? true)
+                      ? 'Continuous listening ON ho gayi.'
+                      : 'Continuous listening OFF ho gayi.'
+                  )
+                }
+                className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+                  profile.handsFreeContinuous ?? true
+                    ? 'bg-[var(--urfi-accent)]'
+                    : 'bg-[var(--urfi-card-hover)] border border-[var(--urfi-border)]'
+                }`}
+                aria-label="Toggle Continuous Listening"
+              >
+                <span
+                  className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
+                    profile.handsFreeContinuous ?? true ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border-subtle)] space-y-1.5">
+              <p className="text-xs font-semibold text-[var(--urfi-text)] flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-[var(--urfi-accent)]" />
+                <span>Data Protection</span>
+              </p>
+              <p className="text-[11px] text-[var(--urfi-text-muted)] leading-relaxed">
+                Passcode SHA-256 hash mein mehfooz hai, aur sensitive actions se pehle ijazat li jati hai.
+              </p>
+            </div>
+          </div>
+
           {/* App Lock */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-[var(--urfi-surface)] border border-[var(--urfi-border-subtle)]">
             <div>
@@ -1537,11 +1622,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               Clear Active Sessions
             </button>
           </div>
-
-          <GoogleDriveSettingsSection
-            onOpenDriveModal={onOpenDriveModal}
-            currentTheme={profile.theme}
-          />
 
           <BackupRestoreSection
             notes={notes}

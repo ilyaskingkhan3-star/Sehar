@@ -1130,7 +1130,7 @@ export class VoiceListeningSystem {
     if (this.silenceTimer) clearTimeout(this.silenceTimer);
     if (!this.hasSpokenInTurn) return;
 
-    const baseTimeout = Math.max(580, this.config.silenceTimeoutMs || 750);
+    const baseTimeout = Math.max(1250, this.config.silenceTimeoutMs || 1550);
     const timeout = overrideMs ? Math.min(baseTimeout, overrideMs) : baseTimeout;
     this.silenceTimer = setTimeout(() => {
       if (this.state === 'LISTENING' && this.hasSpokenInTurn) {
@@ -1412,7 +1412,7 @@ export class VoiceListeningSystem {
       let firstSentencePrefetched = false;
       let lastStreamUiAt = 0;
 
-      const targetVoice = this.config.voiceName || 'Kore';
+      const targetVoice = this.config.voiceName || 'Sulafat';
       const defaultSpeechLang: UserLanguage = preferEnglish
         ? 'en'
         : preferUrduScript
@@ -1649,7 +1649,7 @@ export class VoiceListeningSystem {
         parts: queryParts,
       });
 
-      const targetVoice = this.config.voiceName || 'Kore';
+      const targetVoice = this.config.voiceName || 'Sulafat';
       const targetSpeechLang: UserLanguage = useEnglish
         ? 'en'
         : useUrduNastaliq
@@ -1703,8 +1703,8 @@ export class VoiceListeningSystem {
             await ttsEngine.speak(nextChunk, {
               voice: targetVoice,
               language: chunkLang,
-              rate: this.config.speechRate || 1.0,
-              pitch: this.config.voicePitch || 1.05,
+              rate: this.config.speechRate || 0.94,
+              pitch: this.config.voicePitch || 1.02,
             });
           }
         } catch {
@@ -1956,10 +1956,10 @@ export class VoiceListeningSystem {
 
     try {
       await ttsEngine.speak(clean, {
-        voice: this.config.voiceName || 'Kore',
+        voice: this.config.voiceName || 'Sulafat',
         language: lang,
-        rate: this.config.speechRate || 1.0,
-        pitch: this.config.voicePitch || 1.05,
+        rate: this.config.speechRate || 0.94,
+        pitch: this.config.voicePitch || 1.02,
         onEnd: finishSpeaking,
         onError: finishSpeaking,
       });
@@ -2206,7 +2206,7 @@ export class VoiceListeningSystem {
           ws.send(
             JSON.stringify({
               type: 'setup',
-              voice: normalizeFemaleVoiceName(this.config.voiceName || 'Kore'),
+              voice: normalizeFemaleVoiceName(this.config.voiceName || 'Sulafat'),
               language: this.config.language || 'roman-ur',
               systemInstruction: this.getSystemPrompt(),
               useSearch: true,
@@ -2255,7 +2255,7 @@ export class VoiceListeningSystem {
           }, 18000);
 
           await ttsEngine.beginLivePcmStream({
-            voice: normalizeFemaleVoiceName(this.config.voiceName || 'Kore'),
+            voice: normalizeFemaleVoiceName(this.config.voiceName || 'Sulafat'),
           });
           this.setActiveTransport('duplex-live');
           this.setState('LISTENING');

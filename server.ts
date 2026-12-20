@@ -8,13 +8,6 @@ import type { Request, Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
 import type { LiveServerMessage, FunctionDeclaration } from '@google/genai';
-import { requireAuth } from './src/middleware/auth.ts';
-import type { AuthRequest } from './src/middleware/auth.ts';
-import {
-  getUserWorkspaceData,
-  syncUserWorkspaceData,
-  deleteUserItemsByClientIds,
-} from './src/db/users.ts';
 import {
   withPermanentFemalePersona,
   enforceFeminineSelfReferences,
@@ -484,7 +477,7 @@ function wrapPcmAsWav(audioBuffer: Buffer, rawMimeType?: string): { buffer: Buff
       const ai = createAiClient('v1beta');
       const selectedVoice = normalizeFemaleVoiceName(voice);
       const defaultStyle =
-        'A crystal-clear, soft, warm, natural Pakistani female voice speaking fluent Roman Urdu, Urdu, and English with gentle feminine grace, crisp enunciation, and polite conversational cadence. Strictly female voice.';
+        'A genuine, natural, soft, sweet Pakistani female voice with a warm, gentle, confident, and pleasant conversational Pakistani Urdu accent. Speak clearly at a calm, unhurried pace with natural pauses and breathing rhythm, pronouncing Urdu words accurately. Smooth, mature womanly tone—never harsh, metallic, distorted, robotic, or childish. Strictly female voice.';
       const cleanSpeechInput = text.slice(0, 1500).trim();
 
       const ttsModels = getAvailableModels(TTS_MODELS);
@@ -1226,77 +1219,7 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
     }
   });
 
-  // Secured Cloud SQL Workspace Routes (Firebase Auth Bearer token required)
-  app.get('/api/db/workspace', requireAuth, async (req: AuthRequest, res: Response) => {
-    try {
-      const uid = req.user?.uid;
-      if (!uid) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const data = await getUserWorkspaceData(
-        uid,
-        req.user?.email || '',
-        req.user?.name || undefined
-      );
-      res.json(data);
-    } catch (error: any) {
-      console.error('Failed to load workspace:', error);
-      res.status(500).json({ error: error?.message || 'Failed to load workspace data' });
-    }
-  });
-
-  app.post('/api/db/sync', requireAuth, async (req: AuthRequest, res: Response) => {
-    try {
-      const uid = req.user?.uid;
-      if (!uid) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const { notes: incomingNotes, tasks: incomingTasks, alarms: incomingAlarms, messages: incomingMessages } =
-        req.body || {};
-      const result = await syncUserWorkspaceData(
-        uid,
-        req.user?.email || '',
-        {
-          notes: Array.isArray(incomingNotes) ? incomingNotes : undefined,
-          tasks: Array.isArray(incomingTasks) ? incomingTasks : undefined,
-          alarms: Array.isArray(incomingAlarms) ? incomingAlarms : undefined,
-          messages: Array.isArray(incomingMessages) ? incomingMessages : undefined,
-        },
-        req.user?.name || undefined
-      );
-      res.json(result);
-    } catch (error: any) {
-      console.error('Failed to sync workspace:', error);
-      res.status(500).json({ error: error?.message || 'Failed to sync workspace data' });
-    }
-  });
-
-  app.delete('/api/db/items', requireAuth, async (req: AuthRequest, res: Response) => {
-    try {
-      const uid = req.user?.uid;
-      if (!uid) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const { type, ids } = req.body || {};
-      if (!['notes', 'tasks', 'alarms'].includes(type) || !Array.isArray(ids)) {
-        res.status(400).json({ error: 'Invalid type or ids array' });
-        return;
-      }
-      const result = await deleteUserItemsByClientIds(
-        uid,
-        req.user?.email || '',
-        type,
-        ids.map((id: unknown) => String(id))
-      );
-      res.json(result);
-    } catch (error: any) {
-      console.error('Failed to delete workspace items:', error);
-      res.status(500).json({ error: error?.message || 'Failed to delete workspace items' });
-    }
-  });
+  // Local-storage-only mode: cloud database endpoints intentionally removed.
 
   // WhatsApp Business Cloud API (Meta Graph API) & Delivery Verification Store
   interface WhatsAppDeliveryRecord {
@@ -1773,10 +1696,10 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
 
           const langSuffix =
             msg.language === 'ur'
-              ? ' Speak in warm, crystal-clear Pakistani Urdu with natural feminine grammar ("کرتی ہوں", "سمجھتی ہوں"). When camera frames are visible, answer based directly on what you see.'
+              ? ' Speak in a soft, sweet, warm, unhurried Pakistani Urdu female voice with natural pauses, breathing rhythm, and feminine grammar ("کرتی ہوں", "سمجھتی ہوں"). Keep answers short and clear. Never interrupt Ilyas. When camera frames are visible, answer based directly on what you see.'
               : msg.language === 'en'
-              ? ' Speak in warm, natural, crisp English with feminine grace (or match Urdu if the user speaks Urdu). When camera frames are visible, answer directly from what you see.'
-              : ' Speak in crisp, warm, natural Pakistani Roman Urdu / Urdu and Pakistani English with clear pronunciation and feminine grammar ("karti hoon", "samajhti hoon"). Keep spoken turns concise (1-3 sentences). When camera frames are visible, describe or help with what you actually see.';
+              ? ' Speak in a soft, warm, gentle, natural English female voice at a calm pace (or reply in fluent Roman Urdu/Urdu if Ilyas speaks Urdu). Keep answers short and clear. Never interrupt Ilyas. When camera frames are visible, answer directly from what you see.'
+              : ' Speak in a soft, sweet, warm, gentle, confident Pakistani female voice with a pleasant conversational Pakistani Urdu accent. Respond in fluent Roman Urdu by default (or match English/Urdu script when Ilyas switches), pronouncing Urdu words cleanly at a calm, unhurried pace with natural pauses and breathing rhythm—never robotic, harsh, metallic, or childish. Use feminine grammar ("karti hoon", "samajhti hoon"), address him respectfully as Ilyas, keep spoken answers short and clear (1-2 gentle sentences), and never interrupt. When camera frames are visible, describe or help with what you actually see.';
 
           const connectLive = async (activeTools: any[]) => {
             const liveConfig: Record<string, any> = {
@@ -1787,7 +1710,8 @@ Output ONLY the raw <svg>...</svg> code without markdown formatting or code fenc
                 },
               },
               systemInstruction: withPermanentFemalePersona(
-                (msg.systemInstruction || 'You are URFI, a helpful caring Pakistani female companion and AI assistant.') +
+                (msg.systemInstruction ||
+                  'You are URFI, a beautiful, intelligent, loving, caring Pakistani female personal AI assistant serving Ilyas.') +
                   langSuffix
               ),
               inputAudioTranscription: {},

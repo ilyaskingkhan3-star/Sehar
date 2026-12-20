@@ -52,15 +52,15 @@ export const VoiceSelectionSection: React.FC<VoiceSelectionSectionProps> = ({
   };
 
   const handleActivatePakistaniUrduFemale = () => {
-    const targetVoice = 'Kore';
+    const targetVoice = 'Sulafat';
     handleSelect(targetVoice);
-    handlePitchChange(1.05);
+    handlePitchChange(1.02);
     stopSpeaking();
-    setSyncStatus('Clear Pakistani Urdu Female Voice (Kore, 1.05x pitch) activated.');
+    setSyncStatus('Soft Pakistani Urdu Female Voice (Sulafat, 1.02x warm pitch) activated.');
     playVoiceAudition(
-      FEMALE_VOICES_CATALOG.find((v) => v.name === 'Kore') || FEMALE_VOICES_CATALOG[0],
-      'ur',
-      1.05
+      FEMALE_VOICES_CATALOG.find((v) => v.name === 'Sulafat') || FEMALE_VOICES_CATALOG[0],
+      'roman-ur',
+      1.02
     );
     setTimeout(() => setSyncStatus(null), 4500);
   };
@@ -175,11 +175,11 @@ export const VoiceSelectionSection: React.FC<VoiceSelectionSectionProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-[var(--urfi-accent)] flex items-center gap-1.5">
               <Sparkles size={13} />
-              <span>Recommended: Clear Pakistani Urdu Female</span>
+              <span>Recommended: Soft Pakistani Urdu Female</span>
             </span>
           </div>
           <p className="text-xs text-[var(--urfi-text-muted)]">
-            Kore female voice · 1.05x natural pitch · Pakistani Urdu, Roman Urdu aur English ke liye best clarity.
+            Sulafat female neural voice · 1.02x warm pitch · Calm Roman Urdu, Urdu aur English cadence.
           </p>
         </div>
 
@@ -374,7 +374,7 @@ export const VoiceSelectionSection: React.FC<VoiceSelectionSectionProps> = ({
                   <span className="text-xs sm:text-sm font-semibold text-[var(--urfi-text)] truncate">
                     {voice.name}
                   </span>
-                  {voice.name === 'Kore' && (
+                  {voice.name === 'Sulafat' && (
                     <span className="text-[10px] font-medium text-[var(--urfi-accent)] inline-flex items-center gap-0.5">
                       <Star size={10} /> Default
                     </span>
